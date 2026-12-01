@@ -6422,22 +6422,37 @@ $('copyBtn').onclick = async () => {
   try { await navigator.clipboard.writeText(code); flashBtn($('copyBtn'), 'Copied ✓'); }
   catch (e) { prompt('Copy this code:', code); }
 };
-function applyImported(obj) {
-  if (!obj || typeof obj !== 'object' || !(Array.isArray(obj.schedules) || Array.isArray(obj.schedule))) throw 0;
-  settings = Object.assign(clone(DEFAULTS), obj);
-  if (obj.layouts) delete settings.layout;
+// a code or backup file only changes the parts it has; everything else stays as it is
+const IMPORT_PARTS = { schedules: 'bell schedule', schedule: 'bell schedule', noSchool: 'days off', schoolYear: 'school year dates', classInfo: 'class rooms and teachers', layouts: 'layouts and widgets', data: 'widget contents (homework, notes, lists)', bgfx: 'background' };
+function importParts(obj) {
+  const known = Object.keys(obj).filter(k => k in DEFAULTS || k in IMPORT_PARTS || k === 'activeLayout');
+  const names = [...new Set(known.map(k => IMPORT_PARTS[k] || 'other settings'))];
+  return { known, names };
+}
+function applyImported(obj, ask) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw 0;
+  const { known, names } = importParts(obj);
+  if (!known.length) throw 0;
+  if (ask && !confirm(`This code changes: ${names.join(', ')}.\nEverything else stays the same. Go ahead?`)) return false;
+  const merged = clone(settings);
+  delete merged.layout;
+  for (const k of known) merged[k] = obj[k];
+  settings = Object.assign(clone(DEFAULTS), merged);
+  if (obj.layout && !obj.layouts) settings.layout = obj.layout; else delete settings.layout;
   fixSettings();
   settings.setupDone = true;
+  schedVer++;
   setGrid(); save(); applySettings(); buildBoard(); renderWidgetList(); renderLayoutControls();
+  refs.forEach(x => { x.k = ''; }); tick();
   if (settings.loc) { lat = settings.loc.lat; lon = settings.loc.lon; }
   loadWeather();
+  return true;
 }
 $('pasteBtn').onclick = () => {
   const code = prompt('Paste a settings code:');
   if (!code) return;
   try {
-    applyImported(JSON.parse(decodeURIComponent(escape(atob(code.trim())))));
-    flashBtn($('pasteBtn'), 'Loaded ✓');
+    if (applyImported(JSON.parse(decodeURIComponent(escape(atob(code.trim().replace(/\s+/g, ''))))), true)) flashBtn($('pasteBtn'), 'Loaded ✓');
   } catch (e) { alert("That code didn't work."); }
 };
 
@@ -6451,8 +6466,7 @@ $('fileIn').onchange = async () => {
   const f = $('fileIn').files[0];
   if (!f) return;
   try {
-    applyImported(JSON.parse(await f.text()));
-    flashBtn($('loadFileBtn'), 'Loaded ✓');
+    if (applyImported(JSON.parse(await f.text()), true)) flashBtn($('loadFileBtn'), 'Loaded ✓');
   } catch (e) { alert("That file didn't work. Pick a backup saved from this clock."); }
 };
 
@@ -6671,7 +6685,7 @@ $('fbBtn').onclick = e => { e.stopPropagation(); openFeedback(); };
 // what's new
 const VERSION = '1.12';
 const CHANGELOG = [
-  { v: '1.12', items: ['An amount slider for each background effect: more snow, fewer leaves, a sky full of stars', 'The buttons in the corner are in the same order as the settings tabs', 'Fixed: a deleted note or checklist card came back after a reload'] },
+  { v: '1.12', items: ['An amount slider for each background effect: more snow, fewer leaves, a sky full of stars', 'The buttons in the corner are in the same order as the settings tabs', 'A pasted code or backup file only changes what\u2019s in it, and tells you what that is first', 'Fixed: a deleted note or checklist card came back after a reload'] },
   { v: '1.11', items: ['New name: cloudgaze', 'Background effects are a checklist now, so you can mix clouds, leaves, snow and more', 'Puffier, softer clouds that light up at sunset and turn grey when it\u2019s overcast', 'New effects to pick by hand: leaves, petals, fireflies and summer light', 'Weather effects add clouds behind rain and snow'] },
   { v: '1.10', items: ['A/B day widget', 'Spotify: drag the dot on the progress bar to skip around, Resume button, and it wakes a sleeping Spotify by itself', 'Spotify: play music in cloudgaze itself (beta)', 'Spotify widget: what\u2019s playing, play/pause, skip and volume on any of your devices', 'Double-click homework to change its name, class or due date', 'Clear done button for homework', 'Signing in lets you pick this computer\u2019s clock, your account\u2019s, or both'] },
   { v: '1.9', items: ['Metronome with tap tempo', 'Tuner for viola, violin, cello, bass and guitar', 'Quick links', 'Flashcards', 'Weather alert banner for warnings near you', 'Polyrhythm trainer', 'New setup with presets and sign-in, plus a guided tour (Settings → Help → Tour)', 'Metronome and polyrhythm vibrate on phones', 'Music preset', 'Sync button, and sync merges changes from all your computers', 'Version number at the bottom of Settings'] },
