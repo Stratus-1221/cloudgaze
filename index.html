@@ -644,7 +644,7 @@
   table { border-collapse: collapse; }
   th { text-align: left; font-weight: 400; color: #555; padding: 0 6px 6px; }
   td { padding: 3px 6px; }
-  #editor input {
+  #editor input, #editor .ed-off select {
     background: #111; border: 1px solid #222; border-radius: 6px;
     color: #ccc; font: inherit; padding: 5px 8px; color-scheme: dark;
   }
@@ -665,6 +665,8 @@
   #editor .btn.small { padding: 3px 9px; margin-top: 6px; }
   #editor .ed-off input[type=text] { width: 170px; }
   .ed-off { display: flex; gap: 6px; align-items: center; margin: 4px 0; flex-wrap: wrap; }
+  #editor .ed-off input[type=text] { width: 118px; }
+  #editor .ed-off select { padding: 5px 4px; }
   /* metronome */
   .mbody { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.7em; min-height: 0; }
   .mbpm { display: flex; align-items: center; gap: 0.6em; }
@@ -1271,7 +1273,12 @@ function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(save, 400)
 // school days
 function noSchoolOn(date) {
   const k = ymd(date);
-  return settings.noSchool.find(n => n.start && k >= n.start && k <= (n.end || n.start)) || null;
+  return settings.noSchool.find(n => n.type !== 'half' && n.start && k >= n.start && k <= (n.end || n.start)) || null;
+}
+// half days are school days (they take their turn in the A/B rotation) that use the half-day bell schedule
+function halfDayOn(date) {
+  const k = ymd(date);
+  return settings.noSchool.find(n => n.type === 'half' && n.start && k >= n.start && k <= (n.end || n.start)) || null;
 }
 const isSchoolDay = d => !isWeekend(d) && !noSchoolOn(d);
 function nextSchoolDay(date) {
@@ -1365,6 +1372,7 @@ function scheduleFor(date) {
     const sc = list.find(x => x.id === settings.override.id);
     if (sc) return sc;
   }
+  if (halfDayOn(date)) { const h = list.find((sc, i) => i > 0 && sc.half); if (h) return h; }
   return list.find((sc, i) => i > 0 && sc.days.includes(date.getDay())) || list[0];
 }
 function blocksFor(date) {
@@ -1454,6 +1462,7 @@ function status(now) {
     const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
     extras.push(`${isWeekend(tomorrow) ? 'Weekend' : 'Out'} in ${fmtHM(last - t)}`);
   }
+  if (halfDayOn(now)) extras.unshift('Half day');
   out.day = extras.join('   ·   ');
   return out;
 }
@@ -3021,6 +3030,7 @@ const TYPES = {
         const cell = mk('div', 'd' + (isToday ? ' today' : ''), String(i));
         const off = !isWeekend(dt) && noSchoolOn(dt);
         if (off) { cell.classList.add('off'); cell.title = off.name || 'No school'; }
+        else if (halfDayOn(dt)) cell.title = halfDayOn(dt).name || 'Half day';
         if (letters && settings.ab) cell.append(mk('small', null, isSchoolDay(dt) ? letterFor(dt) : ''));
         else if (off) cell.append(mk('small', null, '·'));
         g.append(cell);
@@ -4638,7 +4648,8 @@ const TYPES = {
           const classes = blocksFor(dt).map(b => b.name).filter(n => n && !/lunch/i.test(n));
           if (settings.ab) row.append(mk('span', 'lt', L));
           let txt = opt(ref.it, 'classes', true) ? classes.join(', ') : '';
-          if (sc !== settings.schedules[0]) txt = `${sc.name}${txt ? ' · ' + txt : ''}`;
+          if (halfDayOn(dt) && !sc.half) txt = `Half day${txt ? ' · ' + txt : ''}`;
+          else if (sc !== settings.schedules[0]) txt = `${sc.name}${txt ? ' · ' + txt : ''}`;
           row.append(mk('span', 'cls', txt));
         }
         ref.list.append(row);
@@ -6317,6 +6328,10 @@ function renderEditor() {
       cb.onchange = () => { sc.days = cb.checked ? [...sc.days, n] : sc.days.filter(x => x !== n); };
       l.append(cb, label); days.append(l);
     });
+    const hl = mk('label'), hcb = mk('input');
+    hcb.type = 'checkbox'; hcb.checked = !!sc.half;
+    hcb.onchange = () => { draft.schedules.forEach(x => { x.half = false; }); sc.half = hcb.checked; };
+    hl.append(hcb, 'Half days'); days.append(hl);
     r2.append(mk('span', null, 'Use every'), days);
     opts.append(r1, r2, mk('div', 'ed-note', 'Or leave these off and pick this schedule for one day in the class countdown settings.'));
   }
@@ -6379,11 +6394,22 @@ function renderEditor() {
   off.innerHTML = '';
   draft.noSchool.forEach((n, i) => {
     const row = mk('div', 'ed-off');
-    row.append(edInput(n, 'name', 'text', 'Thanksgiving break'), edInput(n, 'start', 'date'), mk('span', null, 'to'),
+    const kind = mk('select');
+    [['', 'Day off'], ['half', 'Half day']].forEach(([v, l]) => { const o = mk('option', null, l); o.value = v; kind.append(o); });
+    kind.value = n.type === 'half' ? 'half' : '';
+    kind.onchange = () => { n.type = kind.value || undefined; renderEditor(); };
+    row.append(kind, edInput(n, 'name', 'text', n.type === 'half' ? 'Conferences' : 'Thanksgiving break'), edInput(n, 'start', 'date'), mk('span', null, 'to'),
                edInput(n, 'end', 'date'), edBtn('×', 'xdel', () => { draft.noSchool.splice(i, 1); renderEditor(); }));
     off.append(row);
   });
-  off.append(edBtn('+ Add day off', 'btn small', () => { draft.noSchool.push({ name: '', start: '', end: '' }); renderEditor(); }));
+  const adds = mk('div', 'ed-off');
+  adds.append(edBtn('+ Add day off', 'btn small', () => { draft.noSchool.push({ name: '', start: '', end: '' }); renderEditor(); }),
+              edBtn('+ Add half day', 'btn small', () => { draft.noSchool.push({ type: 'half', name: '', start: '', end: '' }); renderEditor(); }));
+  off.append(adds);
+  if (draft.noSchool.some(n => n.type === 'half'))
+    off.append(mk('div', 'ed-note', draft.schedules.some((x, i) => i > 0 && x.half)
+      ? 'Half days use your half-day schedule and still count toward A/B days.'
+      : 'Half days still count toward A/B days. To give them their own bell times, add a special schedule and tick \u201cHalf days\u201d on it.'));
 }
 
 $('edCancel').onclick = closeEditor;
@@ -6398,7 +6424,7 @@ $('edSave').onclick = () => {
   draft.schedules[0].name = draft.schedules[0].name === 'Untitled' ? 'Normal' : draft.schedules[0].name;
   draft.noSchool = draft.noSchool.filter(n => n.start).map(n => {
     if (n.end && n.end < n.start) [n.start, n.end] = [n.end, n.start];
-    return { name: (n.name || '').trim(), start: n.start, end: n.end || '' };
+    return n.type === 'half' ? { type: 'half', name: (n.name || '').trim(), start: n.start, end: n.end || '' } : { name: (n.name || '').trim(), start: n.start, end: n.end || '' };
   }).sort((a, b) => a.start.localeCompare(b.start));
   settings.schedules = draft.schedules;
   settings.noSchool = draft.noSchool;
@@ -6685,7 +6711,7 @@ $('fbBtn').onclick = e => { e.stopPropagation(); openFeedback(); };
 // what's new
 const VERSION = '1.12';
 const CHANGELOG = [
-  { v: '1.12', items: ['An amount slider for each background effect: more snow, fewer leaves, a sky full of stars', 'The buttons in the corner are in the same order as the settings tabs', 'A pasted code or backup file only changes what\u2019s in it, and tells you what that is first', 'Fixed: a deleted note or checklist card came back after a reload'] },
+  { v: '1.12', items: ['An amount slider for each background effect: more snow, fewer leaves, a sky full of stars', 'The buttons in the corner are in the same order as the settings tabs', 'A pasted code or backup file only changes what\u2019s in it, and tells you what that is first', 'Half days: mark them next to your days off, give them their own bell schedule, and they still count toward A/B days', 'Fixed: a deleted note or checklist card came back after a reload'] },
   { v: '1.11', items: ['New name: cloudgaze', 'Background effects are a checklist now, so you can mix clouds, leaves, snow and more', 'Puffier, softer clouds that light up at sunset and turn grey when it\u2019s overcast', 'New effects to pick by hand: leaves, petals, fireflies and summer light', 'Weather effects add clouds behind rain and snow'] },
   { v: '1.10', items: ['A/B day widget', 'Spotify: drag the dot on the progress bar to skip around, Resume button, and it wakes a sleeping Spotify by itself', 'Spotify: play music in cloudgaze itself (beta)', 'Spotify widget: what\u2019s playing, play/pause, skip and volume on any of your devices', 'Double-click homework to change its name, class or due date', 'Clear done button for homework', 'Signing in lets you pick this computer\u2019s clock, your account\u2019s, or both'] },
   { v: '1.9', items: ['Metronome with tap tempo', 'Tuner for viola, violin, cello, bass and guitar', 'Quick links', 'Flashcards', 'Weather alert banner for warnings near you', 'Polyrhythm trainer', 'New setup with presets and sign-in, plus a guided tour (Settings → Help → Tour)', 'Metronome and polyrhythm vibrate on phones', 'Music preset', 'Sync button, and sync merges changes from all your computers', 'Version number at the bottom of Settings'] },
