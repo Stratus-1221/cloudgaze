@@ -276,6 +276,8 @@
   .t-daysleft .dlt { font-size: calc(min(30cqh, 4.2cqw) * var(--fit, 1) * var(--user, 1)); font-weight: 300; color: var(--c3); letter-spacing: 0.05em; }
   .t-daysleft .bar { display: none; flex: none; width: 60cqw; height: 2px; margin: 8cqh 0 5cqh; background: var(--track); overflow: hidden; border-radius: 1px; }
   .t-daysleft .fill { height: 100%; background: var(--c4); transform-origin: left; transform: scaleX(0); }
+  .t-nextbreak .nbt { font-size: calc(min(30cqh, 4.2cqw) * var(--fit, 1) * var(--user, 1)); font-weight: 300; color: var(--c3); letter-spacing: 0.05em; }
+  .t-nextbreak .nbs { margin-top: 0.4em; font-size: calc(min(18cqh, 2.8cqw) * var(--fit, 1) * var(--user, 1)); font-weight: 300; color: var(--c5); letter-spacing: 0.05em; }
   .t-daysleft .pc { font-size: calc(min(18cqh, 2.8cqw) * var(--fit, 1) * var(--user, 1)); font-weight: 300; color: var(--c5); letter-spacing: 0.05em; }
   .rm { display: flex; align-items: baseline; gap: 0.6em; padding: 0.18em 0; color: #aaa; }
   .rm .when { flex: none; color: #777; font-size: 0.85em; min-width: 5.6em; font-variant-numeric: tabular-nums; }
@@ -1137,6 +1139,7 @@ const DEFAULT_LAYOUT = [
   { id: 'habits',      type: 'habits',    c: 0,  r: 4, w: 3, h: 3, on: false },
   { id: 'progress',    type: 'progress',  c: 3,  r: 6, w: 6, h: 2, on: false },
   { id: 'daysleft',    type: 'daysleft',  c: 3,  r: 7, w: 6, h: 1, on: false },
+  { id: 'nextbreak',   type: 'nextbreak', c: 3,  r: 7, w: 6, h: 1, on: false },
   { id: 'reminders',   type: 'reminders', c: 0,  r: 4, w: 3, h: 3, on: false },
   { id: 'forecast',    type: 'forecast',  c: 9,  r: 6, w: 3, h: 2, on: false },
   { id: 'alarms',      type: 'alarms',    c: 9,  r: 4, w: 3, h: 3, on: false },
@@ -1315,6 +1318,36 @@ function schoolDaysTotal() {
   let n = 0;
   for (const d = fromYmd(start), last = fromYmd(end); d <= last; d.setDate(d.getDate() + 1)) if (isSchoolDay(d)) n++;
   sdtCache = { key, val: n };
+  return n;
+}
+// breaks: days off from the bell schedule (not half days). "Breaks only" skips single days off.
+function upcomingBreaks(now, breaksOnly) {
+  const today = ymd(now);
+  return settings.noSchool
+    .filter(n => n.type !== 'half' && n.start && (n.end || n.start) >= today && (!breaksOnly || (n.end && n.end > n.start)))
+    .sort((a, b) => a.start.localeCompare(b.start));
+}
+// when school lets out before a break: the end of the last class on the school day before it
+function breakStartsAt(b) {
+  const start = fromYmd(b.start), prev = new Date(start);
+  for (let i = 0; i < 30; i++) {
+    prev.setDate(prev.getDate() - 1);
+    if (isSchoolDay(prev)) {
+      const B = blocksFor(prev);
+      if (B.length) { const e = B[B.length - 1].e; return new Date(prev.getFullYear(), prev.getMonth(), prev.getDate(), Math.floor(e / 3600), Math.floor(e % 3600 / 60)); }
+      break;
+    }
+  }
+  return start;
+}
+function schoolDaysBefore(now, until) {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let n = 0;
+  if (isSchoolDay(d)) {
+    const B = todayBlocks(now), t = now.getHours() * 3600 + now.getMinutes() * 60;
+    if (!B.length || t < B[B.length - 1].e) n++;
+  }
+  for (d.setDate(d.getDate() + 1); d < until; d.setDate(d.getDate() + 1)) if (isSchoolDay(d)) n++;
   return n;
 }
 function homeworkDueToday(now) {
@@ -3561,6 +3594,44 @@ const TYPES = {
     },
   },
 
+  nextbreak: {
+    name: 'Next break',
+    build(ref) {
+      ref.inner.innerHTML = '<div class="nbt line"></div><div class="nbs line"></div>';
+      ref.t = ref.inner.querySelector('.nbt'); ref.s = ref.inner.querySelector('.nbs');
+    },
+    update(ref, now) {
+      const k = now.getHours() + ':' + now.getMinutes() + ':' + schedVer + JSON.stringify(ref.it.opt || {});
+      if (ref.k === k) return;
+      ref.k = k;
+      const breaksOnly = opt(ref.it, 'which', 'breaks') === 'breaks', unit = opt(ref.it, 'unit', 'school');
+      const day = d => d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+      const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+      const off = noSchoolOn(now);
+      if (off && (!breaksOnly || (off.end && off.end > off.start))) {
+        const back = nextSchoolDay(now);
+        setText(ref.t, `${off.name || 'Break'} \u00b7 enjoy it`);
+        setText(ref.s, back ? `Back ${day(back)}` : '');
+        return;
+      }
+      const b = upcomingBreaks(now, breaksOnly).find(x => x.start > ymd(now));
+      if (!b) {
+        setText(ref.t, settings.noSchool.some(n => n.type !== 'half') ? 'No more breaks this year' : 'Add your breaks in the bell schedule');
+        setText(ref.s, '');
+        return;
+      }
+      const start = fromYmd(b.start), name = b.name || 'Break';
+      const cal = Math.round((start - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
+      const sch = schoolDaysBefore(now, start);
+      let main;
+      if (unit === 'school') main = sch === 0 ? `${name} starts after today` : `${name} in ${plural(sch, 'school day')}`;
+      else main = cal === 1 ? `${name} starts tomorrow` : `${name} in ${plural(cal, 'day')}`;
+      setText(ref.t, main);
+      const range = b.end && b.end > b.start ? `${day(start)} \u2013 ${day(fromYmd(b.end))}` : day(start);
+      setText(ref.s, opt(ref.it, 'dates', true) ? (unit === 'school' ? `${range} \u00b7 ${plural(cal, 'day')} away` : `${range} \u00b7 ${plural(sch, 'school day')} to go`) : '');
+    },
+  },
+
   reminders: {
     name: 'Reminders', card: true,
     data: { list: [] },
@@ -5639,6 +5710,21 @@ function widgetOptions(it) {
     case 'events':
       rows.push(
         optSeg('Show date', ONOFF, O('showDate', false), S('showDate')),
+        optBtn('Breaks', 'Add from schedule', () => {
+          const d = dataFor(it), now = new Date();
+          let added = 0;
+          for (const b of upcomingBreaks(now, true)) {
+            if (b.start <= ymd(now)) continue;
+            const at = breakStartsAt(b), when = `${ymd(at)}T${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+            const name = b.name || 'Break';
+            if (d.list.some(e => e.n === name && e.d.slice(0, 10) === when.slice(0, 10))) continue;
+            d.list.push({ n: name, d: when }); added++;
+          }
+          d.list.sort((a, b) => a.d.localeCompare(b.d));
+          afterOptChange();
+          toast(added ? `Added ${added} break${added === 1 ? '' : 's'}` : (upcomingBreaks(now, true).length ? 'Your breaks are already here' : 'Add your breaks in the bell schedule first'), 2);
+        }),
+        mk('div', 'sub', 'Adds your upcoming breaks from the bell schedule. Each one counts down to when school lets out before it.'),
         optBtn('Events', 'Clear all', () => {
           if (!confirm('Remove every event?')) return;
           dataFor(it).list = []; afterOptChange();
@@ -5695,6 +5781,14 @@ function widgetOptions(it) {
         optSeg('Decimals', [[false, '42%'], [true, '42.3%']], O('dec', false), S('dec')));
       break;
     }
+    case 'nextbreak':
+      rows.push(
+        optSeg('Count to', [['breaks', 'Breaks'], ['any', 'Any day off']], O('which', 'breaks'), S('which')),
+        optSeg('Count in', [['school', 'School days'], ['days', 'Days']], O('unit', 'school'), S('unit')),
+        optSeg('Dates line', ONOFF, O('dates', true), S('dates')),
+        mk('div', 'sub', 'Breaks are days off that last more than one day, like winter break. Half days don\u2019t count.'),
+        optBtn('Days off', 'Edit\u2026', () => { closePop(); openEditor(); }));
+      break;
     case 'daysleft':
       rows.push(
         optSeg('Wording', [['long', '142 school days left'], ['short', '142 days left'], ['num', '142']], O('fmt', 'long'), S('fmt')),
@@ -6711,7 +6805,7 @@ $('fbBtn').onclick = e => { e.stopPropagation(); openFeedback(); };
 // what's new
 const VERSION = '1.12';
 const CHANGELOG = [
-  { v: '1.12', items: ['An amount slider for each background effect: more snow, fewer leaves, a sky full of stars', 'The buttons in the corner are in the same order as the settings tabs', 'A pasted code or backup file only changes what\u2019s in it, and tells you what that is first', 'Half days: mark them next to your days off, give them their own bell schedule, and they still count toward A/B days', 'Fixed: a deleted note or checklist card came back after a reload'] },
+  { v: '1.12', items: ['An amount slider for each background effect: more snow, fewer leaves, a sky full of stars', 'The buttons in the corner are in the same order as the settings tabs', 'A pasted code or backup file only changes what\u2019s in it, and tells you what that is first', 'Half days: mark them next to your days off, give them their own bell schedule, and they still count toward A/B days', 'Next break widget: school days until your next break', 'Event countdown can add your breaks from the bell schedule', 'Fixed: a deleted note or checklist card came back after a reload'] },
   { v: '1.11', items: ['New name: cloudgaze', 'Background effects are a checklist now, so you can mix clouds, leaves, snow and more', 'Puffier, softer clouds that light up at sunset and turn grey when it\u2019s overcast', 'New effects to pick by hand: leaves, petals, fireflies and summer light', 'Weather effects add clouds behind rain and snow'] },
   { v: '1.10', items: ['A/B day widget', 'Spotify: drag the dot on the progress bar to skip around, Resume button, and it wakes a sleeping Spotify by itself', 'Spotify: play music in cloudgaze itself (beta)', 'Spotify widget: what\u2019s playing, play/pause, skip and volume on any of your devices', 'Double-click homework to change its name, class or due date', 'Clear done button for homework', 'Signing in lets you pick this computer\u2019s clock, your account\u2019s, or both'] },
   { v: '1.9', items: ['Metronome with tap tempo', 'Tuner for viola, violin, cello, bass and guitar', 'Quick links', 'Flashcards', 'Weather alert banner for warnings near you', 'Polyrhythm trainer', 'New setup with presets and sign-in, plus a guided tour (Settings → Help → Tour)', 'Metronome and polyrhythm vibrate on phones', 'Music preset', 'Sync button, and sync merges changes from all your computers', 'Version number at the bottom of Settings'] },
