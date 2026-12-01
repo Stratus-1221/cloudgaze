@@ -459,7 +459,7 @@
 
   /* settings */
   #bgbtn {
-    position: fixed; right: 96px; bottom: 20px; z-index: 15;
+    position: fixed; right: 20px; bottom: 20px; z-index: 15;
     background: none; border: 0; padding: 8px;
     color: #444; cursor: pointer;
     opacity: 0; pointer-events: none; transition: opacity 0.4s;
@@ -477,7 +477,7 @@
   #wbtn:hover { color: #bbb; }
   #wbtn svg { width: 20px; height: 20px; display: block; fill: none; stroke: currentColor; stroke-width: 1.6; }
   #gear {
-    position: fixed; right: 20px; bottom: 20px; z-index: 15;
+    position: fixed; right: 96px; bottom: 20px; z-index: 15;
     background: none; border: 0; padding: 8px;
     color: #444; cursor: pointer;
     opacity: 0; pointer-events: none; transition: opacity 0.4s;
@@ -1579,10 +1579,20 @@ function effectKinds(cfg) {
   return FX_ORDER.filter(k => on.has(k));
 }
 const isOvercast = () => !!(wx && wx.current && wx.current.weather_code >= 3);
-function makeParts(kind) {
+// how much of each effect: a slider per picked effect (Weather and Seasonal have one for whatever they show)
+const fxAmount = (cfg, key) => { const v = Number((cfg.amount || {})[key]); return v > 0 ? v : 1; };
+function densityFor(kind, cfg) {
+  let d = 0;
+  for (const e of fxList(cfg)) {
+    const makes = e === 'seasonal' ? [seasonKind()] : e === 'weather' ? weatherKinds() : [e];
+    if (makes.includes(kind)) d = Math.max(d, fxAmount(cfg, e));
+  }
+  return d || 1;
+}
+function makeParts(kind, d = 1) {
   const W = innerWidth, H = innerHeight, R = Math.random;
-  if (kind === 'clouds') return makeClouds(W, H);
-  const n = { stars: 170, rain: 90, snow: 80, motes: 45, leaves: 26, petals: 34, fireflies: 32 }[kind] || 0;
+  if (kind === 'clouds') return makeClouds(W, H, d);
+  const n = Math.round(({ stars: 170, rain: 90, snow: 80, motes: 45, leaves: 26, petals: 34, fireflies: 32 }[kind] || 0) * d);
   const parts = Array.from({ length: n }, () => ({ x: R() * W, y: R() * H, s: R(), p: R() * 6.28 }));
   if (kind === 'stars') parts.forEach(p => { p.y = R() * H * 0.85; });
   if (kind === 'leaves' || kind === 'petals') parts.forEach(p => { p.rot = R() * 6.28; p.spin = (R() - 0.5) * 2; p.c = Math.floor(R() * 4); });
@@ -1606,9 +1616,9 @@ function cloudPlace(p, W, H, first) {
   p.y = H * (0.02 + (1 - p.s) * 0.16 + Math.random() * 0.3);
   p.x = first ? Math.random() * (W + p.w) - p.w : -p.w - Math.random() * W * 0.3;
 }
-function makeClouds(W, H) {
+function makeClouds(W, H, d = 1) {
   const dense = isOvercast(), big = Math.max(W, H * 1.3, 700);
-  const n = dense ? 13 : Math.max(5, Math.min(9, Math.round(W / 240)));
+  const n = Math.max(1, Math.round((dense ? 13 : Math.max(5, Math.min(9, Math.round(W / 240)))) * d));
   const parts = Array.from({ length: n }, () => {
     const s = Math.random();
     const p = { s, w: big * (0.13 + s * 0.2) * (dense ? 1.25 : 1), puffs: cloudShape(), spr: null, sprKey: '' };
@@ -1682,7 +1692,12 @@ function setBg() {
   const dense = isOvercast();
   if (dense !== fx.dense) { fx.dense = dense; delete fx.layers.clouds; }
   const layers = {};
-  kinds.forEach(k => { layers[k] = fx.layers[k] || makeParts(k); });
+  fx.dens = fx.dens || {};
+  kinds.forEach(k => {
+    const d = densityFor(k, cfg);
+    layers[k] = fx.layers[k] && fx.dens[k] === d ? fx.layers[k] : makeParts(k, d);
+    fx.dens[k] = d;
+  });
   fx.layers = layers; fx.kinds = kinds;
   fx.skyKey = '';
   if (cfg.anim && kinds.length) fx.raf = requestAnimationFrame(drawBg);
@@ -1930,6 +1945,22 @@ function renderBgTab() {
   const fxRow = mk('div', 'row');
   fxRow.append(mk('span', null, 'Effects'), mk('span', 'sub', picked.length ? `${picked.length} on` : 'Turn on any mix'));
   box.append(fxRow, fxl);
+  // one amount slider for each effect that's on
+  const fxNames = Object.fromEntries(FX_LIST);
+  for (const v of picked) {
+    const r = mk('div', 'row'), wrap = mk('span', 'btns'), sl = mk('input'), out = mk('span', 'sub');
+    wrap.style.alignItems = 'center';
+    sl.type = 'range'; sl.min = 0.2; sl.max = 3; sl.step = 0.1; sl.value = fxAmount(cfg, v);
+    const show = () => { out.textContent = Math.round(Number(sl.value) * 100) + '%'; };
+    show();
+    out.style.minWidth = '3.2em'; out.style.textAlign = 'right';
+    sl.oninput = () => { setBgCfg({ amount: { ...(bgCfg().amount || {}), [v]: Number(sl.value) } }); show(); setBg(); saveSoon(); };
+    sl.onchange = () => save();
+    sl.onclick = e => e.stopPropagation();
+    wrap.append(sl, out);
+    r.append(mk('span', null, `${fxNames[v]} amount`), wrap);
+    box.append(r);
+  }
   if (picked.includes('seasonal')) box.append(mk('div', 'sub', `Right now: ${{ leaves: 'falling leaves', snow: 'snow', petals: 'spring petals', fireflies: 'fireflies', motes: 'summer light' }[seasonKind()]}. Leaves in fall, snow in winter, petals in spring, fireflies on summer nights.`));
   if (cfg.sky !== 'black' && cfg.sky !== 'photo') {
     seg('Follow time of day', 'sync', [[true, 'On'], [false, 'Off']]);
@@ -6638,8 +6669,9 @@ function openFeedback() {
 $('fbBtn').onclick = e => { e.stopPropagation(); openFeedback(); };
 
 // what's new
-const VERSION = '1.11';
+const VERSION = '1.12';
 const CHANGELOG = [
+  { v: '1.12', items: ['An amount slider for each background effect: more snow, fewer leaves, a sky full of stars', 'The buttons in the corner are in the same order as the settings tabs', 'Fixed: a deleted note or checklist card came back after a reload'] },
   { v: '1.11', items: ['New name: cloudgaze', 'Background effects are a checklist now, so you can mix clouds, leaves, snow and more', 'Puffier, softer clouds that light up at sunset and turn grey when it\u2019s overcast', 'New effects to pick by hand: leaves, petals, fireflies and summer light', 'Weather effects add clouds behind rain and snow'] },
   { v: '1.10', items: ['A/B day widget', 'Spotify: drag the dot on the progress bar to skip around, Resume button, and it wakes a sleeping Spotify by itself', 'Spotify: play music in cloudgaze itself (beta)', 'Spotify widget: what\u2019s playing, play/pause, skip and volume on any of your devices', 'Double-click homework to change its name, class or due date', 'Clear done button for homework', 'Signing in lets you pick this computer\u2019s clock, your account\u2019s, or both'] },
   { v: '1.9', items: ['Metronome with tap tempo', 'Tuner for viola, violin, cello, bass and guitar', 'Quick links', 'Flashcards', 'Weather alert banner for warnings near you', 'Polyrhythm trainer', 'New setup with presets and sign-in, plus a guided tour (Settings → Help → Tour)', 'Metronome and polyrhythm vibrate on phones', 'Music preset', 'Sync button, and sync merges changes from all your computers', 'Version number at the bottom of Settings'] },
