@@ -756,6 +756,18 @@
   .lk .del, .lk .ed { flex: none; }
   .lk .ed { color: #333; cursor: pointer; visibility: hidden; }
   .lk:hover .ed { visibility: visible; }
+  /* icons only: a row of site icons, the name shows on hover */
+  .lks.icononly { flex-direction: row; flex-wrap: wrap; align-content: center; align-items: center; gap: 0.7em; }
+  .lkadd { width: 1.7em; height: 1.7em; border: 1px dashed #2a2a2a; border-radius: 6px; background: none; color: #555; font: inherit; cursor: pointer; padding: 0; visibility: hidden; }
+  .t-links:hover .lkadd { visibility: visible; }
+  .lkadd:hover { color: #ccc; border-color: #444; }
+  .lk-icons.lk-editing .lks { display: none; }
+  .lks.icononly .lk { padding: 0.3em; border-radius: 8px; }
+  .lks.icononly.chips .lk { border: 1px solid #222; padding: 0.4em; }
+  .lks.icononly .lk img { width: 1.7em; height: 1.7em; border-radius: 5px; }
+  .lks.icononly .lk .tx, .lks.icononly .lk .ed, .lks.icononly .lk .del { display: none; }
+  .lks.icononly .lk .fb { width: 1.7em; height: 1.7em; border-radius: 5px; background: #1a1a1a; color: #aaa; display: flex; align-items: center; justify-content: center; font-size: 0.95em; }
+  .lkdel { margin-right: auto; }
   .lkform { display: none; gap: 0.4em; flex-wrap: wrap; border-top: 1px solid #161616; padding-top: 0.5em; margin-top: 0.4em; }
   .lkform.show { display: flex; }
   .lkform input { flex: 1 1 6em; min-width: 0; background: none; border: 0; border-bottom: 1px solid #222; color: #ccc; font: inherit; outline: none; padding: 0.2em 0; }
@@ -4519,14 +4531,16 @@ const TYPES = {
       const nm = mk('input'); nm.placeholder = 'Name';
       const url = mk('input'); url.placeholder = 'canvas.myschool.edu';
       const ok = mk('button', 'mini', 'Add');
-      form.append(nm, url, ok);
+      const rm = mk('button', 'mini lkdel', 'Remove');
+      form.append(nm, url, rm, ok);
       ref.inner.append(head, ref.list, form);
       let editing = null;
       const openForm = item => {
         editing = item || null;
         nm.value = item ? item.n : ''; url.value = item ? item.u : '';
         setText(ok, item ? 'Save' : 'Add');
-        form.classList.add('show'); (item ? nm : url).focus();
+        rm.style.display = item ? '' : 'none';
+        form.classList.add('show'); ref.inner.classList.add('lk-editing'); (item ? nm : url).focus();
       };
       addBtn.onclick = e => { e.stopPropagation(); if (form.classList.contains('show') && !editing) form.classList.remove('show'); else openForm(); };
       const commit = () => {
@@ -4539,17 +4553,35 @@ const TYPES = {
         save(); ref.redraw();
       };
       ok.onclick = e => { e.stopPropagation(); commit(); };
+      rm.onclick = e => {
+        e.stopPropagation();
+        if (editing) d.items.splice(d.items.indexOf(editing), 1);
+        form.classList.remove('show'); editing = null;
+        save(); ref.redraw();
+      };
       [nm, url].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') { e.stopPropagation(); form.classList.remove('show'); } }));
+      new MutationObserver(() => { if (!form.classList.contains('show')) ref.inner.classList.remove('lk-editing'); }).observe(form, { attributes: true, attributeFilter: ['class'] });
       ref.redraw = () => {
         ref.list.innerHTML = '';
         ref.list.classList.toggle('chips', opt(ref.it, 'look', 'list') === 'chips');
-        const icons = opt(ref.it, 'icons', true), newTab = opt(ref.it, 'newtab', true);
+        // what each link shows: icon and name, just the icon, or just the name (older setups only had "Site icons" on/off)
+        const show = opt(ref.it, 'show', opt(ref.it, 'icons', true) ? 'both' : 'text');
+        ref.list.classList.toggle('icononly', show === 'icons');
+        const icons = show !== 'text', newTab = opt(ref.it, 'newtab', true);
         for (const item of d.items) {
           const a = mk('a', 'lk row-h');
           a.href = item.u;
           if (newTab) { a.target = '_blank'; a.rel = 'noopener'; }
           a.onclick = e => { if (document.body.classList.contains('layout-edit') || e.target.closest('.del, .ed')) e.preventDefault(); };
-          if (icons) { const img = mk('img'); img.alt = ''; img.loading = 'lazy'; img.src = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(linkHost(item.u))}&sz=64`; img.onerror = () => img.remove(); a.append(img); }
+          if (icons) {
+            const img = mk('img'); img.alt = ''; img.loading = 'lazy';
+            img.src = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(linkHost(item.u))}&sz=64`;
+            // no icon for the site: icons-only shows its first letter instead
+            img.onerror = () => { if (show === 'icons') img.replaceWith(mk('span', 'fb', (item.n || '?').trim().charAt(0).toUpperCase())); else img.remove(); };
+            a.append(img);
+          }
+          a.title = show === 'icons' ? `${item.n} \u00b7 right-click to edit` : 'Right-click to edit';
+          a.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); openForm(item); };
           a.append(mk('span', 'tx', item.n));
           const ed = mk('span', 'ed', '✎'); ed.title = 'Edit';
           ed.onclick = e => { e.preventDefault(); e.stopPropagation(); openForm(item); };
@@ -4557,6 +4589,15 @@ const TYPES = {
           del.onclick = e => { e.preventDefault(); e.stopPropagation(); d.items.splice(d.items.indexOf(item), 1); save(); ref.redraw(); };
           a.append(ed, del);
           ref.list.append(a);
+        }
+        // icons only: no header, so the row fits a one-row slot; a "+" at the end adds a link
+        head.style.display = show === 'icons' ? 'none' : '';
+        ref.inner.classList.toggle('lk-icons', show === 'icons');
+        if (show === 'icons') {
+          const plus = mk('button', 'lkadd', '+');
+          plus.title = 'Add a link';
+          plus.onclick = e => { e.preventDefault(); e.stopPropagation(); openForm(); };
+          ref.list.append(plus);
         }
         if (!d.items.length) ref.list.append(mk('div', 'empty', 'Add sites you open a lot'));
       };
@@ -5641,7 +5682,8 @@ function widgetOptions(it) {
     case 'links':
       rows.push(
         optSeg('Look', [['list', 'List'], ['chips', 'Buttons']], O('look', 'list'), S('look')),
-        optSeg('Site icons', ONOFF, O('icons', true), S('icons')),
+        optSeg('Show', [['both', 'Icon and name'], ['icons', 'Icons only'], ['text', 'Names only']], O('show', O('icons', true) ? 'both' : 'text'), S('show')),
+        mk('div', 'sub', 'With icons only, hover a link to see its name. Right-click a link to edit or remove it.'),
         optSeg('Open in new tab', ONOFF, O('newtab', true), S('newtab')));
       break;
     case 'flash': {
@@ -6805,7 +6847,7 @@ $('fbBtn').onclick = e => { e.stopPropagation(); openFeedback(); };
 // what's new
 const VERSION = '1.12';
 const CHANGELOG = [
-  { v: '1.12', items: ['An amount slider for each background effect: more snow, fewer leaves, a sky full of stars', 'The buttons in the corner are in the same order as the settings tabs', 'A pasted code or backup file only changes what\u2019s in it, and tells you what that is first', 'Half days: mark them next to your days off, give them their own bell schedule, and they still count toward A/B days', 'Next break widget: school days until your next break', 'Event countdown can add your breaks from the bell schedule', 'Fixed: a deleted note or checklist card came back after a reload'] },
+  { v: '1.12', items: ['An amount slider for each background effect: more snow, fewer leaves, a sky full of stars', 'The buttons in the corner are in the same order as the settings tabs', 'A pasted code or backup file only changes what\u2019s in it, and tells you what that is first', 'Half days: mark them next to your days off, give them their own bell schedule, and they still count toward A/B days', 'Next break widget: school days until your next break', 'Event countdown can add your breaks from the bell schedule', 'Quick links can show icons only, sized to fit a one-row slot. Right-click a link to edit or remove it', 'Fixed: a deleted note or checklist card came back after a reload'] },
   { v: '1.11', items: ['New name: cloudgaze', 'Background effects are a checklist now, so you can mix clouds, leaves, snow and more', 'Puffier, softer clouds that light up at sunset and turn grey when it\u2019s overcast', 'New effects to pick by hand: leaves, petals, fireflies and summer light', 'Weather effects add clouds behind rain and snow'] },
   { v: '1.10', items: ['A/B day widget', 'Spotify: drag the dot on the progress bar to skip around, Resume button, and it wakes a sleeping Spotify by itself', 'Spotify: play music in cloudgaze itself (beta)', 'Spotify widget: what\u2019s playing, play/pause, skip and volume on any of your devices', 'Double-click homework to change its name, class or due date', 'Clear done button for homework', 'Signing in lets you pick this computer\u2019s clock, your account\u2019s, or both'] },
   { v: '1.9', items: ['Metronome with tap tempo', 'Tuner for viola, violin, cello, bass and guitar', 'Quick links', 'Flashcards', 'Weather alert banner for warnings near you', 'Polyrhythm trainer', 'New setup with presets and sign-in, plus a guided tour (Settings → Help → Tour)', 'Metronome and polyrhythm vibrate on phones', 'Music preset', 'Sync button, and sync merges changes from all your computers', 'Version number at the bottom of Settings'] },
