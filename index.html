@@ -3607,40 +3607,55 @@ const TYPES = {
   },
 
   nextbreak: {
-    name: 'Next break',
+    name: 'Next day off',
     build(ref) {
       ref.inner.innerHTML = '<div class="nbt line"></div><div class="nbs line"></div>';
       ref.t = ref.inner.querySelector('.nbt'); ref.s = ref.inner.querySelector('.nbs');
     },
+    // counts to the next day off or half day: breaks, PD days, holidays, half days
     update(ref, now) {
       const k = now.getHours() + ':' + now.getMinutes() + ':' + schedVer + JSON.stringify(ref.it.opt || {});
       if (ref.k === k) return;
       ref.k = k;
-      const breaksOnly = opt(ref.it, 'which', 'breaks') === 'breaks', unit = opt(ref.it, 'unit', 'school');
+      const unit = opt(ref.it, 'unit', 'school'), dates = opt(ref.it, 'dates', true);
       const day = d => d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
       const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+      const isHalf = n => n.type === 'half';
+      const label = n => n.name || (isHalf(n) ? 'Half day' : 'Day off');
+      const halfTag = n => isHalf(n) && !/half/i.test(n.name || 'half') ? ' \u00b7 half day' : '';
       const off = noSchoolOn(now);
-      if (off && (!breaksOnly || (off.end && off.end > off.start))) {
+      if (off) {
         const back = nextSchoolDay(now);
-        setText(ref.t, `${off.name || 'Break'} \u00b7 enjoy it`);
+        setText(ref.t, `${label(off)} \u00b7 enjoy it`);
         setText(ref.s, back ? `Back ${day(back)}` : '');
         return;
       }
-      const b = upcomingBreaks(now, breaksOnly).find(x => x.start > ymd(now));
-      if (!b) {
-        setText(ref.t, settings.noSchool.some(n => n.type !== 'half') ? 'No more breaks this year' : 'Add your breaks in the bell schedule');
+      const half = halfDayOn(now);
+      if (half) {
+        const B = todayBlocks(now), t = now.getHours() * 3600 + now.getMinutes() * 60;
+        const out = B.length ? B[B.length - 1].e : null;
+        setText(ref.t, /half/i.test(half.name || 'half') ? 'Half day today' : `${label(half)} \u00b7 half day`);
+        setText(ref.s, out == null ? '' : t < out ? `Out at ${clockStr(Math.floor(out / 3600), Math.floor(out % 3600 / 60))}` : 'Done for the day');
+        return;
+      }
+      const today = ymd(now);
+      const next = settings.noSchool.filter(n => n.start && n.start > today).sort((x, y) => x.start.localeCompare(y.start))[0];
+      if (!next) {
+        setText(ref.t, settings.noSchool.length ? 'No more days off this year' : 'Add days off in the bell schedule');
         setText(ref.s, '');
         return;
       }
-      const start = fromYmd(b.start), name = b.name || 'Break';
+      const start = fromYmd(next.start), name = label(next);
       const cal = Math.round((start - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
       const sch = schoolDaysBefore(now, start);
       let main;
-      if (unit === 'school') main = sch === 0 ? `${name} starts after today` : `${name} in ${plural(sch, 'school day')}`;
-      else main = cal === 1 ? `${name} starts tomorrow` : `${name} in ${plural(cal, 'day')}`;
+      if (cal === 1) main = `${name} tomorrow`;
+      else if (unit === 'school') main = sch === 0 ? `${name} is next` : `${name} in ${plural(sch, 'school day')}`;
+      else main = `${name} in ${plural(cal, 'day')}`;
       setText(ref.t, main);
-      const range = b.end && b.end > b.start ? `${day(start)} \u2013 ${day(fromYmd(b.end))}` : day(start);
-      setText(ref.s, opt(ref.it, 'dates', true) ? (unit === 'school' ? `${range} \u00b7 ${plural(cal, 'day')} away` : `${range} \u00b7 ${plural(sch, 'school day')} to go`) : '');
+      const range = next.end && next.end > next.start ? `${day(start)} \u2013 ${day(fromYmd(next.end))}` : day(start);
+      const other = unit === 'school' ? `${plural(cal, 'day')} away` : `${plural(sch, 'school day')} to go`;
+      setText(ref.s, dates ? `${range}${halfTag(next)} \u00b7 ${other}` : '');
     },
   },
 
@@ -5825,10 +5840,9 @@ function widgetOptions(it) {
     }
     case 'nextbreak':
       rows.push(
-        optSeg('Count to', [['breaks', 'Breaks'], ['any', 'Any day off']], O('which', 'breaks'), S('which')),
         optSeg('Count in', [['school', 'School days'], ['days', 'Days']], O('unit', 'school'), S('unit')),
         optSeg('Dates line', ONOFF, O('dates', true), S('dates')),
-        mk('div', 'sub', 'Breaks are days off that last more than one day, like winter break. Half days don\u2019t count.'),
+        mk('div', 'sub', 'Counts to your next day off or half day: breaks, PD days, holidays and half days from the bell schedule.'),
         optBtn('Days off', 'Edit\u2026', () => { closePop(); openEditor(); }));
       break;
     case 'daysleft':
@@ -6847,7 +6861,7 @@ $('fbBtn').onclick = e => { e.stopPropagation(); openFeedback(); };
 // what's new
 const VERSION = '1.12';
 const CHANGELOG = [
-  { v: '1.12', items: ['An amount slider for each background effect: more snow, fewer leaves, a sky full of stars', 'The buttons in the corner are in the same order as the settings tabs', 'A pasted code or backup file only changes what\u2019s in it, and tells you what that is first', 'Half days: mark them next to your days off, give them their own bell schedule, and they still count toward A/B days', 'Next break widget: school days until your next break', 'Event countdown can add your breaks from the bell schedule', 'Quick links can show icons only, sized to fit a one-row slot. Right-click a link to edit or remove it', 'Fixed: a deleted note or checklist card came back after a reload'] },
+  { v: '1.12', items: ['An amount slider for each background effect: more snow, fewer leaves, a sky full of stars', 'The buttons in the corner are in the same order as the settings tabs', 'A pasted code or backup file only changes what\u2019s in it, and tells you what that is first', 'Half days: mark them next to your days off, give them their own bell schedule, and they still count toward A/B days', 'Next day off widget: school days until your next day off or half day', 'Event countdown can add your breaks from the bell schedule', 'Quick links can show icons only, sized to fit a one-row slot. Right-click a link to edit or remove it', 'Fixed: a deleted note or checklist card came back after a reload'] },
   { v: '1.11', items: ['New name: cloudgaze', 'Background effects are a checklist now, so you can mix clouds, leaves, snow and more', 'Puffier, softer clouds that light up at sunset and turn grey when it\u2019s overcast', 'New effects to pick by hand: leaves, petals, fireflies and summer light', 'Weather effects add clouds behind rain and snow'] },
   { v: '1.10', items: ['A/B day widget', 'Spotify: drag the dot on the progress bar to skip around, Resume button, and it wakes a sleeping Spotify by itself', 'Spotify: play music in cloudgaze itself (beta)', 'Spotify widget: what\u2019s playing, play/pause, skip and volume on any of your devices', 'Double-click homework to change its name, class or due date', 'Clear done button for homework', 'Signing in lets you pick this computer\u2019s clock, your account\u2019s, or both'] },
   { v: '1.9', items: ['Metronome with tap tempo', 'Tuner for viola, violin, cello, bass and guitar', 'Quick links', 'Flashcards', 'Weather alert banner for warnings near you', 'Polyrhythm trainer', 'New setup with presets and sign-in, plus a guided tour (Settings → Help → Tour)', 'Metronome and polyrhythm vibrate on phones', 'Music preset', 'Sync button, and sync merges changes from all your computers', 'Version number at the bottom of Settings'] },
