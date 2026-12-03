@@ -198,6 +198,13 @@
   .hr .t { color: #555; font-size: 0.8em; }
   .hr .v { color: #bbb; font-size: 1.15em; margin: 0.15em 0; }
   .hr .r { color: #567; font-size: 0.75em; min-height: 1.2em; }
+  /* 5-day forecast: tighter, and it shrinks its text to fit short slots */
+  .hrs.fc { min-height: 0; overflow: hidden; }
+  .fc .hic { margin: 0.1em 0 0; }
+  .fc .v { margin: 0.05em 0 0; line-height: 1.15; }
+  .fc .lo, .fc .r { line-height: 1.15; }
+  .fc .r { min-height: 0; }
+  .fc.tight .vl { display: flex; justify-content: center; align-items: baseline; gap: 0.35em; }
 
   .ev { display: flex; gap: 0.8em; padding: 0.15em 0; color: #aaa; }
   .ev .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1361,6 +1368,17 @@ function schoolDaysBefore(now, until) {
   }
   for (d.setDate(d.getDate() + 1); d < until; d.setDate(d.getDate() + 1)) if (isSchoolDay(d)) n++;
   return n;
+}
+// shrink the 5-day forecast's text until every line fits (rain chances were getting cut off in short slots)
+function fitForecast(ref) {
+  const row = ref.row;
+  if (!row || !row.isConnected || !row.clientHeight) return;
+  const over = () => row.scrollHeight > row.clientHeight + 1;
+  const shrink = min => { let f = 1; row.style.fontSize = ''; while (over() && f > min) { f -= 0.05; row.style.fontSize = f.toFixed(2) + 'em'; } };
+  // first just make the text a bit smaller; if that isn't enough, put the high and low on one line
+  row.classList.remove('tight');
+  shrink(0.8);
+  if (over()) { row.classList.add('tight'); shrink(0.55); }
 }
 function homeworkDueToday(now) {
   const today = ymd(now), out = [];
@@ -3770,6 +3788,7 @@ const TYPES = {
     build(ref) {
       ref.row = mk('div', 'hrs fc');
       ref.inner.append(ref.row);
+      if (window.ResizeObserver) new ResizeObserver(() => fitForecast(ref)).observe(ref.row);
     },
     paint(ref) {
       const d = wx && wx.daily;
@@ -3782,10 +3801,11 @@ const TYPES = {
         const ic = mk('div', 'hic'); ic.innerHTML = wxIcon(d.weather_code[i], true);
         const p = d.precipitation_probability_max ? d.precipitation_probability_max[i] : 0;
         col.append(mk('div', 't', i === 0 ? 'Today' : dt.toLocaleDateString('en-US', { weekday: 'short' })), ic,
-          mk('div', 'v', Math.round(d.temperature_2m_max[i]) + '°'), mk('div', 'lo', Math.round(d.temperature_2m_min[i]) + '°'),
+          (() => { const vl = mk('div', 'vl'); vl.append(mk('div', 'v', Math.round(d.temperature_2m_max[i]) + '°'), mk('div', 'lo', Math.round(d.temperature_2m_min[i]) + '°')); return vl; })(),
           mk('div', 'r', opt(ref.it, 'rain', true) && p >= 20 ? p + '%' : ''));
         ref.row.append(col);
       }
+      fitForecast(ref);
     },
   },
 
