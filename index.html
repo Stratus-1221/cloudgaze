@@ -407,9 +407,22 @@
   .wbgrow .rv { min-width: 4.6em; text-align: right; color: #666; font-variant-numeric: tabular-nums; }
   body:not(.layout-edit) .w.offhide { display: none; }
   body.layout-edit .w.offhide .wi { opacity: 0.2; }
-  #wpop input[type=range] { accent-color: #777; width: 120px; }
+  #wpop input[type=range] { accent-color: #777; width: 100px; }
+  #wpop .row:has(.vbox) { flex-wrap: nowrap; gap: 10px; }
+  #wpop .row:has(.vbox) .btns { flex: 0 1 auto; min-width: 0; flex-wrap: nowrap; }
+  #wpop .row:has(.vbox) input[type=range] { flex: 1 1 90px; width: auto; min-width: 44px; }
+  #wpop .row:has(.vbox) .btn { white-space: nowrap; flex: none; }
   #wpop .row > span:first-child { white-space: nowrap; }
   #wpop .rv { width: 3.2em; text-align: right; color: #666; font-variant-numeric: tabular-nums; }
+  /* a slider's value you can click into and type */
+  .vbox { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 1px; box-sizing: border-box; min-width: 3.9em; padding: 3px 7px 3px 6px; border: 1px solid #222; border-radius: 7px;
+    background: #0d0d0d; cursor: text; transition: border-color 0.15s, background 0.15s; font-variant-numeric: tabular-nums; flex: none; }
+  .vbox:hover { border-color: #333; }
+  .vbox:focus-within { border-color: #555; background: #141414; }
+  .vbox input.vin { width: 3ch; min-width: 0; flex: 1; background: none !important; border: 0 !important; border-radius: 0; box-shadow: none; outline: none; color: #ccc; font: inherit; text-align: right; padding: 0 !important; margin: 0; }
+  .vbox .vu { color: #666; font-size: 0.9em; }
+  .vbox.soft .vin { color: #666; }
+  .vbox .vtag { color: #555; font-size: 0.85em; margin-right: 4px; }
 
   /* phone layout: widgets stack in one column */
   @media (max-width: 700px) {
@@ -443,7 +456,7 @@
   .wset:hover { color: #ddd; }
   .wset svg { width: 13px; height: 13px; display: block; fill: currentColor; }
   #wpop {
-    display: none; position: fixed; z-index: 25; width: 290px; box-sizing: border-box;
+    display: none; position: fixed; z-index: 25; width: 310px; box-sizing: border-box;
     max-height: 80vh; overflow-y: auto;
     background: #0b0b0b; border: 1px solid #222; border-radius: 10px; padding: 12px 14px;
     flex-direction: column; gap: 10px;
@@ -712,7 +725,9 @@
   .plbl { position: absolute; left: -1.6em; top: 50%; transform: translateY(-50%); color: #555; font-size: 0.8em; }
   .a4row { display: flex; align-items: center; gap: 8px; }
   .a4row input[type=range] { width: 140px; accent-color: #888; }
-  .a4row input[type=number] { width: 64px; background: #111; border: 1px solid #222; border-radius: 6px; color: #ccc; font: inherit; padding: 3px 6px; color-scheme: dark; }
+  .a4row input[type=number] { width: 64px; background: #0d0d0d; border: 1px solid #222; border-radius: 7px; color: #ccc; font: inherit; padding: 3px 7px; color-scheme: dark; text-align: right; font-variant-numeric: tabular-nums; transition: border-color 0.15s; }
+  .a4row input[type=number]:hover { border-color: #333; }
+  .a4row input[type=number]:focus { border-color: #555; background: #141414; outline: none; }
   .mctl .mini { font-size: 1em; letter-spacing: 0.08em; text-transform: uppercase; }
   .t-metro.beat .wi { border-color: #555; }
   /* tuner */
@@ -983,7 +998,7 @@
     <div class="row"><span>Lock layout</span>
       <div class="seg" data-key="locked"><button data-v="false">Off</button><button data-v="true">On</button></div></div>
     <div class="row wbgrow"><span>Widget backgrounds</span>
-      <span class="btns" style="align-items:center"><input type="range" id="wbgAll" min="0" max="100" step="5"><span class="rv" id="wbgAllV"></span></span></div>
+      <span class="btns" style="align-items:center" id="wbgAllWrap"></span></div>
     <div class="row"><span class="sub" id="wbgNote"></span><button class="btn" id="wbgReset">Set every widget to this</button></div>
     <div class="ed-sub" style="margin:2px 0 -4px">Widgets in this layout</div>
     <div id="wlist"></div>
@@ -2020,17 +2035,12 @@ function renderBgTab() {
   // one amount slider for each effect that's on
   const fxNames = Object.fromEntries(FX_LIST);
   for (const v of picked) {
-    const r = mk('div', 'row'), wrap = mk('span', 'btns'), sl = mk('input'), out = mk('span', 'sub');
-    wrap.style.alignItems = 'center';
-    sl.type = 'range'; sl.min = 0.2; sl.max = 3; sl.step = 0.1; sl.value = fxAmount(cfg, v);
-    const show = () => { out.textContent = Math.round(Number(sl.value) * 100) + '%'; };
-    show();
-    out.style.minWidth = '3.2em'; out.style.textAlign = 'right';
-    sl.oninput = () => { setBgCfg({ amount: { ...(bgCfg().amount || {}), [v]: Number(sl.value) } }); show(); setBg(); saveSoon(); };
-    sl.onchange = () => save();
-    sl.onclick = e => e.stopPropagation();
-    wrap.append(sl, out);
-    r.append(mk('span', null, `${fxNames[v]} amount`), wrap);
+    const r = mk('div', 'row');
+    const sb = slideBox({ min: 20, max: 300, step: 10, typeMin: 5, typeMax: 500, unit: '%', whole: true, label: `${fxNames[v]} amount`,
+      onSet: (p, typed) => { setBgCfg({ amount: { ...(bgCfg().amount || {}), [v]: p / 100 } }); sb.show(p); setBg(); if (typed) save(); else saveSoon(); },
+      onDone: () => save() });
+    sb.show(Math.round(fxAmount(cfg, v) * 100));
+    r.append(mk('span', null, `${fxNames[v]} amount`), sb.wrap);
     box.append(r);
   }
   if (picked.includes('seasonal')) box.append(mk('div', 'sub', `Right now: ${{ leaves: 'falling leaves', snow: 'snow', petals: 'spring petals', fireflies: 'fireflies', motes: 'summer light' }[seasonKind()]}. Leaves in fall, snow in winter, petals in spring, fireflies on summer nights.`));
@@ -2040,14 +2050,12 @@ function renderBgTab() {
   }
   seg('Hills', 'hills', [[true, 'On'], [false, 'Off']]);
   seg('Animation', 'anim', [[true, 'On'], [false, 'Still']]);
-  const row = mk('div', 'row'), wrap = mk('span', 'btns'), r = mk('input'), v = mk('span', 'sub');
-  wrap.style.alignItems = 'center';
-  r.type = 'range'; r.min = 0; r.max = 70; r.step = 5; r.value = cfg.dim;
-  v.textContent = cfg.dim + '%';
-  r.oninput = () => { setBgCfg({ dim: Number(r.value) }); v.textContent = r.value + '%'; fx.skyKey = ''; if (!fx.raf) drawFrame(performance.now(), 0); };
-  r.onchange = () => save();
-  wrap.append(r, v);
-  row.append(mk('span', null, 'Darken'), wrap);
+  const row = mk('div', 'row');
+  const dimBox = slideBox({ min: 0, max: 70, step: 5, typeMax: 90, unit: '%', whole: true, label: 'Darken',
+    onSet: (d, typed) => { setBgCfg({ dim: d }); dimBox.show(d); fx.skyKey = ''; if (!fx.raf) drawFrame(performance.now(), 0); if (typed) save(); },
+    onDone: () => save() });
+  dimBox.show(Number(cfg.dim || 0));
+  row.append(mk('span', null, 'Darken'), dimBox.wrap);
   box.append(row);
   const note = cfg.sky === 'full' || cfg.sky === 'photo' ? 'Bright skies and photos put a shade behind widgets so text stays readable. ' : '';
   box.append(mk('div', 'sub', note + 'Weather adds clouds, rain, snow or stars to match outside. Seasonal adds leaves, snow, petals or fireflies. Animation uses a little more battery; Still draws it once a minute.'));
@@ -5099,15 +5107,15 @@ function applyWidgetBg() {
     r.root.style.setProperty('--wbg', (v / 100).toFixed(2));
     r.root.classList.toggle('backed', v > 0);
   }
-  const g = $('wbgAll');
-  if (g && document.activeElement !== g) g.value = wbgGlobal();
-  if ($('wbgAllV')) setText($('wbgAllV'), settings.widgetBg == null ? `Auto (${wbgAuto()}%)` : wbgGlobal() + '%');
+  if (wbgAllBox) wbgAllBox.show(wbgGlobal(), settings.widgetBg == null, settings.widgetBg == null ? 'auto' : '');
   const n = allItems().filter(x => x.opt && x.opt.bgop != null).length;
   if ($('wbgNote')) setText($('wbgNote'), n ? `${n} widget${n === 1 ? ' has' : 's have'} its own setting` : 'Each widget can also have its own');
   $('wbgReset').style.display = n ? '' : 'none';
 }
-$('wbgAll').addEventListener('input', () => { settings.widgetBg = Number($('wbgAll').value); applyWidgetBg(); });
-$('wbgAll').addEventListener('change', () => save());
+var wbgAllBox = slideBox({ min: 0, max: 100, step: 5, unit: '%', whole: true, label: 'Widget backgrounds',
+  onSet: (v, typed) => { settings.widgetBg = v; applyWidgetBg(); if (typed) save(); }, onDone: () => save() });
+wbgAllBox.range.id = 'wbgAll';
+$('wbgAllWrap').replaceWith(wbgAllBox.wrap);
 $('wbgReset').onclick = e => {
   e.stopPropagation();
   for (const it of allItems()) if (it.opt) delete it.opt.bgop;
@@ -5515,6 +5523,66 @@ function optNode(label, node) {
   return row;
 }
 const ONOFF = [[true, 'On'], [false, 'Off']];
+// the number next to a slider: click it and type a value, Enter to set, Esc to cancel, arrow keys to nudge
+function numBox(o) {
+  const box = mk('label', 'vbox'), tag = mk('span', 'vtag'), inp = mk('input', 'vin'), u = mk('span', 'vu', o.unit || '');
+  inp.type = 'text'; inp.inputMode = 'decimal'; inp.spellcheck = false; inp.autocomplete = 'off';
+  inp.setAttribute('aria-label', o.label || 'Value');
+  box.title = 'Click to type a number';
+  box.append(tag, inp, u);
+  let last = '', cur = null;
+  const fit = () => { inp.style.width = Math.max(2, inp.value.length + 0.5) + 'ch'; };
+  const show = (v, soft, label) => {
+    cur = v; last = v == null ? '' : String(Math.round(v * 10) / 10);
+    if (document.activeElement !== inp) { inp.value = last; fit(); }
+    box.classList.toggle('soft', !!soft);
+    tag.textContent = label || '';
+  };
+  const commit = (v, keepOpen) => {
+    if (v == null) {
+      const raw = inp.value.replace(/[^0-9.\-]/g, '');
+      if (raw === '' || isNaN(Number(raw))) { inp.value = last; fit(); return; }
+      v = Number(raw);
+    }
+    v = Math.max(o.min, Math.min(o.max, o.whole ? Math.round(v) : Math.round(v * 10) / 10));
+    o.onSet(v);
+    cur = v; last = String(v); inp.value = last; fit();
+    if (keepOpen) inp.select();
+  };
+  inp.oninput = fit;
+  // clicking in selects the whole number, so typing replaces it
+  let fresh = false;
+  inp.onfocus = () => { box.classList.remove('soft'); tag.textContent = ''; inp.select(); fresh = true; };
+  inp.onmouseup = e => { if (fresh) { e.preventDefault(); inp.select(); } fresh = false; };
+  inp.onblur = () => commit();
+  inp.onkeydown = e => {
+    e.stopPropagation();
+    if (e.key === 'Enter') inp.blur();
+    else if (e.key === 'Escape') { inp.value = last; inp.blur(); }
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      const step = (o.step || 1) * (e.shiftKey ? 10 : 1);
+      commit((Number(inp.value) || cur || 0) + (e.key === 'ArrowUp' ? step : -step), true);
+    }
+  };
+  box.onclick = e => e.stopPropagation();
+  box.onpointerdown = e => e.stopPropagation();
+  return { el: box, show };
+}
+// a slider with its typeable number box; the slider covers the usual range, typing can go a bit further where it makes sense
+function slideBox(o) {
+  const wrap = mk('span', 'btns'), r = mk('input');
+  wrap.style.alignItems = 'center';
+  r.type = 'range'; r.min = o.min; r.max = o.max; r.step = o.step || 1;
+  const nb = numBox({ min: o.typeMin != null ? o.typeMin : o.min, max: o.typeMax != null ? o.typeMax : o.max, step: o.step, unit: o.unit, whole: o.whole, label: o.label,
+    onSet: v => { r.value = v; o.onSet(v, true); } });
+  const show = (v, soft, label) => { if (document.activeElement !== r) r.value = v; nb.show(v, soft, label); };
+  r.oninput = () => { o.onSet(Number(r.value), false); };
+  r.onchange = () => { if (o.onDone) o.onDone(); };
+  r.onclick = e => e.stopPropagation();
+  wrap.append(r, nb.el);
+  return { wrap, range: r, show };
+}
 function optA4(it) {
   const row = mk('div', 'a4row');
   const sl = mk('input'), num = mk('input');
@@ -5541,23 +5609,19 @@ function optA4(it) {
 }
 function optWidgetBg(it) {
   const row = mk('div', 'row wbgrow');
-  const wrap = mk('span', 'btns');
-  wrap.style.alignItems = 'center';
-  const r = mk('input');
-  r.type = 'range'; r.min = 0; r.max = 100; r.step = 5;
-  r.value = wbgFor(it);
-  const val = mk('span', 'rv');
   const follow = mk('button', 'btn', 'Use all');
   follow.title = 'Go back to the setting for all widgets';
+  const sb = slideBox({ min: 0, max: 100, step: 5, unit: '%', whole: true, label: 'Background',
+    onSet: (v, typed) => { setOpt(it, 'bgop', v); applyWidgetBg(); show(); if (typed) save(); },
+    onDone: () => save() });
+  const wrap = sb.wrap;
   const show = () => {
     const own = opt(it, 'bgop', null) != null;
-    val.textContent = own ? wbgFor(it) + '%' : `All (${wbgGlobal()}%)`;
+    sb.show(wbgFor(it), !own, own ? '' : 'all');
     follow.style.display = own ? '' : 'none';
   };
-  r.oninput = () => { setOpt(it, 'bgop', Number(r.value)); applyWidgetBg(); show(); };
-  r.onchange = () => save();
-  follow.onclick = e => { e.stopPropagation(); if (it.opt) delete it.opt.bgop; save(); applyWidgetBg(); r.value = wbgFor(it); show(); };
-  wrap.append(r, val, follow);
+  follow.onclick = e => { e.stopPropagation(); if (it.opt) delete it.opt.bgop; save(); applyWidgetBg(); show(); };
+  wrap.append(follow);
   row.append(mk('span', null, 'Background'), wrap);
   show();
   return row;
@@ -5565,32 +5629,28 @@ function optWidgetBg(it) {
 function optRange(it) {
   const card = TYPES[it.type].card;
   const row = mk('div', 'row');
-  const wrap = mk('span', 'btns');
-  wrap.style.alignItems = 'center';
-  const r = mk('input');
-  r.type = 'range';
-  r.min = card ? 70 : 30; r.max = card ? 200 : 400; r.step = 5;
-  r.value = Math.round(opt(it, 'text', 1) * 100);
-  const val = mk('span', 'rv');
   const ref = () => refs.find(x => x.it === it);
-  const show = () => {
+  const show = p => {
     const rf = ref();
-    const capped = rf && !card && rf.fit < 0.995 && Number(r.value) > 100;
-    val.textContent = capped ? 'Max' : r.value + '%';
+    const capped = rf && !card && rf.fit < 0.995 && p > 100;
+    sb.show(p, false, capped ? 'max' : '');
+    sb.wrap.title = capped ? 'The widget is as big as its space allows; make the widget bigger to grow the text more' : '';
   };
-  r.oninput = () => {
-    const v = Number(r.value) / 100, rf = ref();
-    setOpt(it, 'text', v);
-    if (rf) {
-      rf.root.style.setProperty('--user', v);
-      if (!card) fitText(rf, true);
-    }
-    show();
-  };
-  r.onchange = () => save();
-  wrap.append(r, val);
+  const sb = slideBox({ min: card ? 70 : 30, max: card ? 200 : 400, step: 5, typeMin: card ? 50 : 20, typeMax: card ? 300 : 500, unit: '%', whole: true, label: 'Text size',
+    onSet: (p, typed) => {
+      const v = p / 100, rf = ref();
+      setOpt(it, 'text', v);
+      if (rf) {
+        rf.root.style.setProperty('--user', v);
+        if (!card) fitText(rf, true);
+      }
+      show(p);
+      if (typed) save();
+    },
+    onDone: () => save() });
+  const wrap = sb.wrap;
+  show(Math.round(opt(it, 'text', 1) * 100));
   row.append(mk('span', null, 'Text size'), wrap);
-  show();
   return row;
 }
 
@@ -6885,7 +6945,7 @@ $('fbBtn').onclick = e => { e.stopPropagation(); openFeedback(); };
 // what's new
 const VERSION = '1.12';
 const CHANGELOG = [
-  { v: '1.12', items: ['An amount slider for each background effect: more snow, fewer leaves, a sky full of stars', 'The buttons in the corner are in the same order as the settings tabs', 'A pasted code or backup file only changes what\u2019s in it, and tells you what that is first', 'Half days: mark them next to your days off, give them their own bell schedule, and they still count toward A/B days', 'Next day off widget: school days until your next day off or half day', 'Event countdown can add your breaks from the bell schedule', 'Quick links can show icons only, sized to fit a one-row slot. Right-click a link to edit or remove it', 'Fixed: a deleted note or checklist card came back after a reload'] },
+  { v: '1.12', items: ['An amount slider for each background effect: more snow, fewer leaves, a sky full of stars', 'The buttons in the corner are in the same order as the settings tabs', 'A pasted code or backup file only changes what\u2019s in it, and tells you what that is first', 'Half days: mark them next to your days off, give them their own bell schedule, and they still count toward A/B days', 'Next day off widget: school days until your next day off or half day', 'Event countdown can add your breaks from the bell schedule', 'Quick links can show icons only, sized to fit a one-row slot. Right-click a link to edit or remove it', 'Every settings slider has a box you can click and type a number into (arrow keys nudge it)', 'Fixed: a deleted note or checklist card came back after a reload'] },
   { v: '1.11', items: ['New name: cloudgaze', 'Background effects are a checklist now, so you can mix clouds, leaves, snow and more', 'Puffier, softer clouds that light up at sunset and turn grey when it\u2019s overcast', 'New effects to pick by hand: leaves, petals, fireflies and summer light', 'Weather effects add clouds behind rain and snow'] },
   { v: '1.10', items: ['A/B day widget', 'Spotify: drag the dot on the progress bar to skip around, Resume button, and it wakes a sleeping Spotify by itself', 'Spotify: play music in cloudgaze itself (beta)', 'Spotify widget: what\u2019s playing, play/pause, skip and volume on any of your devices', 'Double-click homework to change its name, class or due date', 'Clear done button for homework', 'Signing in lets you pick this computer\u2019s clock, your account\u2019s, or both'] },
   { v: '1.9', items: ['Metronome with tap tempo', 'Tuner for viola, violin, cello, bass and guitar', 'Quick links', 'Flashcards', 'Weather alert banner for warnings near you', 'Polyrhythm trainer', 'New setup with presets and sign-in, plus a guided tour (Settings → Help → Tour)', 'Metronome and polyrhythm vibrate on phones', 'Music preset', 'Sync button, and sync merges changes from all your computers', 'Version number at the bottom of Settings'] },
