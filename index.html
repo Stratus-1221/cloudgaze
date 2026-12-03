@@ -127,6 +127,13 @@
   .bt.low .bf { background: #8a3a32; }
   .bt.low .bp { color: #a4473d; }
   .bt.chg .bf { background: var(--c3); }
+  .bt.saver .bf { background: #c9a227; }
+  .bt.saver .bp { color: #d1b04c; }
+  .bt.saver .bb { border-color: #8a7a3a; }
+  .bplug { display: none; width: 1.25em; height: 1.25em; flex: none; color: var(--c4); }
+  .bplug svg { width: 100%; height: 100%; display: block; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .bt.none .bplug { display: block; }
+  .bt.none .bb { display: none !important; }
 
   /* cards */
   .card .wi {
@@ -826,6 +833,7 @@
   body.text-bright .hic { color: #c4c4c4; }
   body.text-bright .hr .lo { color: #c4c4c4; }
   body.text-bright .bt.low .bp { color: #ff8a7a; }
+  body.text-bright .bt.saver .bp { color: #ffd863; }
   body.text-bright .card .wi { color: #c4c4c4; }
   body.text-bright .ct { color: #c4c4c4; }
   body.text-bright .mini { color: #c4c4c4; }
@@ -2869,7 +2877,7 @@ const TYPES = {
   battery: {
     name: 'Battery',
     build(ref) {
-      ref.inner.innerHTML = '<div class="bt"><span class="bb"><span class="bf"></span></span><span class="bp"></span><span class="bc"></span></div>';
+      ref.inner.innerHTML = '<div class="bt"><span class="bplug"><svg viewBox="0 0 24 24"><path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0V7zM12 17v5"/></svg></span><span class="bb"><span class="bf"></span></span><span class="bp"></span><span class="bc"></span></div>';
       const q = s => ref.inner.querySelector(s);
       Object.assign(ref, { bt: q('.bt'), bb: q('.bb'), bf: q('.bf'), bp: q('.bp'), bc: q('.bc') });
     },
@@ -2877,6 +2885,17 @@ const TYPES = {
       const show = opt(ref.it, 'show', 'both');
       ref.bt.style.display = battPct == null ? 'none' : '';
       if (battPct == null) return;
+      // a computer with no battery (or one that has never been unplugged here): a plug instead of a full battery
+      ref.bt.classList.toggle('none', battNone);
+      if (battNone) {
+        ref.bt.classList.remove('low', 'chg', 'saver');
+        ref.bp.style.display = show === 'bar' ? 'none' : '';
+        setText(ref.bp, 'Plugged in');
+        ref.bc.style.display = 'none';
+        fitText(ref, true);
+        return;
+      }
+      ref.bt.classList.toggle('saver', battSaver && opt(ref.it, 'saverYellow', true));
       ref.bb.style.display = show === 'pct' ? 'none' : '';
       ref.bp.style.display = show === 'bar' ? 'none' : '';
       ref.bf.style.width = battPct + '%';
@@ -5801,7 +5820,9 @@ function widgetOptions(it) {
       rows.push(
         optSeg('Show', [['both', 'Bar + %'], ['bar', 'Bar'], ['pct', '%']], O('show', 'both'), S('show')),
         optSeg('Show charging', ONOFF, O('charging', true), S('charging')),
-        optSeg('Red when low', ONOFF, O('lowRed', true), S('lowRed')));
+        optSeg('Red when low', ONOFF, O('lowRed', true), S('lowRed')),
+        optSeg('Yellow in battery saver', ONOFF, O('saverYellow', true), S('saverYellow')));
+      if (battNone) rows.push(mk('div', 'sub', 'No battery found, so it shows a plug.'));
       if (battPct == null) rows.push(mk('div', 'sub', "This browser doesn't share battery info. Chrome and Edge do."));
       break;
     case 'metro':
@@ -7020,7 +7041,7 @@ $('fbBtn').onclick = e => { e.stopPropagation(); openFeedback(); };
 // what's new
 const VERSION = '1.13';
 const CHANGELOG = [
-  { v: '1.13', items: ['Nicer skies: real sunrise and sunset colors, a warm glow on the horizon, and a deep blue hour', 'A better sun and moon: the sun turns orange near the horizon, and the moon shows its real phase with soft shading', 'The version number is next to "made by Stratus1221"'] },
+  { v: '1.13', items: ['Nicer skies: real sunrise and sunset colors, a warm glow on the horizon, and a deep blue hour', 'A better sun and moon: the sun turns orange near the horizon, and the moon shows its real phase with soft shading', 'The version number is next to "made by Stratus1221"', 'Battery turns yellow in battery saver', 'Computers with no battery show a plug instead', 'Quick links icons can line up left, center or right'] },
   { v: '1.12', items: ['An amount slider for each background effect: more snow, fewer leaves, a sky full of stars', 'The buttons in the corner are in the same order as the settings tabs', 'A pasted code or backup file only changes what\u2019s in it, and tells you what that is first', 'Half days: mark them next to your days off, give them their own bell schedule, and they still count toward A/B days', 'Next day off widget: school days until your next day off or half day', 'Event countdown can add your breaks from the bell schedule', 'Quick links can show icons only, sized to fit a one-row slot. Right-click a link to edit or remove it', 'Every settings slider has a box you can click and type a number into (arrow keys nudge it)', 'Fixed: a deleted note or checklist card came back after a reload'] },
   { v: '1.11', items: ['New name: cloudgaze', 'Background effects are a checklist now, so you can mix clouds, leaves, snow and more', 'Puffier, softer clouds that light up at sunset and turn grey when it\u2019s overcast', 'New effects to pick by hand: leaves, petals, fireflies and summer light', 'Weather effects add clouds behind rain and snow'] },
   { v: '1.10', items: ['A/B day widget', 'Spotify: drag the dot on the progress bar to skip around, Resume button, and it wakes a sleeping Spotify by itself', 'Spotify: play music in cloudgaze itself (beta)', 'Spotify widget: what\u2019s playing, play/pause, skip and volume on any of your devices', 'Double-click homework to change its name, class or due date', 'Clear done button for homework', 'Signing in lets you pick this computer\u2019s clock, your account\u2019s, or both'] },
@@ -7437,19 +7458,47 @@ $('locIn').addEventListener('focus', e => e.target.select());
 $('locClear').onclick = () => setLocation(null);
 
 // battery
-let battPct = null, battCharging = false;
+let battPct = null, battCharging = false, battNone = false, battSaver = false;
+const battPaint = () => refs.forEach(r => TYPES[r.it.type] === TYPES.battery && TYPES.battery.paint(r));
 if (navigator.getBattery) {
   navigator.getBattery().then(b => {
     const show = () => {
       battPct = Math.round(b.level * 100);
       battCharging = b.charging;
-      refs.forEach(r => TYPES[r.it.type] === TYPES.battery && TYPES.battery.paint(r));
+      // computers with no battery report "100%, charging, never runs out"; once this one has run on battery, it clearly has one
+      let seen = false;
+      try { seen = localStorage.getItem('clockHasBattery') === '1'; } catch (e) {}
+      if (!seen && (b.level < 1 || !b.charging)) { seen = true; try { localStorage.setItem('clockHasBattery', '1'); } catch (e) {} }
+      battNone = !seen && b.charging && b.level === 1 && b.dischargingTime === Infinity;
+      if (battCharging) battSaver = false;
+      battPaint();
+      setTimeout(checkSaver, 3000);
     };
     show();
     b.addEventListener('levelchange', show);
     b.addEventListener('chargingchange', show);
   }).catch(() => {});
 }
+// battery saver: browsers don't say when it's on, but Chrome's saver slows animations to 30 frames a second.
+// About once a minute on battery, count frames for a second; around 30 a second means the saver is on.
+function checkSaver() {
+  const has = refs && refs.some(r => r.it.type === 'battery');
+  if (!has || battPct == null || battNone || battCharging || document.hidden) {
+    if (battSaver && (battCharging || battNone)) { battSaver = false; battPaint(); }
+    return;
+  }
+  const ts = [];
+  const step = t => {
+    ts.push(t);
+    if (t - ts[0] < 1000 && !document.hidden) { requestAnimationFrame(step); return; }
+    if (ts.length < 10) return;
+    const d = ts.slice(1).map((x, i) => x - ts[i]).sort((a, b) => a - b), med = d[d.length >> 1];
+    const on = med > 26 && med < 45;
+    if (on !== battSaver) { battSaver = on; battPaint(); }
+  };
+  requestAnimationFrame(step);
+}
+setInterval(checkSaver, 60000);
 
 // accounts and sync (Firebase)
 // Each computer remembers the last copy it agreed on with your account (the "base"). When this computer
