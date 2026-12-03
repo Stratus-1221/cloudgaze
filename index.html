@@ -2899,12 +2899,15 @@ const TYPES = {
       ref.bb.style.display = show === 'pct' ? 'none' : '';
       ref.bp.style.display = show === 'bar' ? 'none' : '';
       ref.bf.style.width = battPct + '%';
-      ref.bt.classList.toggle('low', battPct <= 20 && !battCharging && opt(ref.it, 'lowRed', true));
-      ref.bt.classList.toggle('chg', battCharging);
+      ref.bt.classList.toggle('low', battPct < 10 && !battCharging && opt(ref.it, 'lowRed', true));
+      // on the charger: "charging" while it fills up, "plugged in" once it's full
+      const full = battCharging && battPct >= 100;
+      ref.bt.classList.toggle('chg', battCharging && !full);
+      ref.bt.classList.toggle('full', full);
       setText(ref.bp, battPct + '%');
       const chg = battCharging && opt(ref.it, 'charging', true);
       ref.bc.style.display = chg ? '' : 'none';
-      setText(ref.bc, chg ? 'charging' : '');
+      setText(ref.bc, chg ? (full ? 'plugged in' : 'charging') : '');
       fitText(ref, true);
     },
   },
@@ -5819,8 +5822,8 @@ function widgetOptions(it) {
     case 'battery':
       rows.push(
         optSeg('Show', [['both', 'Bar + %'], ['bar', 'Bar'], ['pct', '%']], O('show', 'both'), S('show')),
-        optSeg('Show charging', ONOFF, O('charging', true), S('charging')),
-        optSeg('Red when low', ONOFF, O('lowRed', true), S('lowRed')),
+        optSeg('Charging / plugged in', ONOFF, O('charging', true), S('charging')),
+        optSeg('Red under 10%', ONOFF, O('lowRed', true), S('lowRed')),
         optSeg('Yellow in battery saver', ONOFF, O('saverYellow', true), S('saverYellow')));
       if (battNone) rows.push(mk('div', 'sub', 'No battery found, so it shows a plug.'));
       if (battPct == null) rows.push(mk('div', 'sub', "This browser doesn't share battery info. Chrome and Edge do."));
