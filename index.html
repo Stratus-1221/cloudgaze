@@ -780,8 +780,10 @@
   .lk:hover .ed { visibility: visible; }
   /* icons only: a row of site icons, the name shows on hover */
   .lks.icononly { flex-direction: row; flex-wrap: wrap; align-content: center; align-items: center; gap: 0.7em; }
-  .lkadd { width: 1.7em; height: 1.7em; border: 1px dashed #2a2a2a; border-radius: 6px; background: none; color: #555; font: inherit; cursor: pointer; padding: 0; visibility: hidden; }
+  .lk-icons { position: relative; }
+  .lkadd { position: absolute; top: 0.55em; right: 0.65em; width: 1.3em; height: 1.3em; line-height: 1; border: 1px dashed #2a2a2a; border-radius: 5px; background: rgba(0,0,0,0.6); color: #555; font: inherit; font-size: 0.9em; cursor: pointer; padding: 0; visibility: hidden; z-index: 2; }
   .t-links:hover .lkadd { visibility: visible; }
+  .lks[style*="flex-end"] ~ .lkadd, .lk-right .lkadd { right: auto; left: 0.65em; }
   .lkadd:hover { color: #ccc; border-color: #444; }
   .lk-icons.lk-editing .lks { display: none; }
   .lks.icononly .lk { padding: 0.3em; border-radius: 8px; }
@@ -4684,6 +4686,8 @@ const TYPES = {
         // what each link shows: icon and name, just the icon, or just the name (older setups only had "Site icons" on/off)
         const show = opt(ref.it, 'show', opt(ref.it, 'icons', true) ? 'both' : 'text');
         ref.list.classList.toggle('icononly', show === 'icons');
+        ref.list.style.justifyContent = show === 'icons' ? { left: 'flex-start', center: 'center', right: 'flex-end' }[opt(ref.it, 'align', 'left')] || '' : '';
+        ref.inner.classList.toggle('lk-right', show === 'icons' && opt(ref.it, 'align', 'left') === 'right');
         const icons = show !== 'text', newTab = opt(ref.it, 'newtab', true);
         for (const item of d.items) {
           const a = mk('a', 'lk row-h');
@@ -5852,6 +5856,7 @@ function widgetOptions(it) {
       rows.push(
         optSeg('Look', [['list', 'List'], ['chips', 'Buttons']], O('look', 'list'), S('look')),
         optSeg('Show', [['both', 'Icon and name'], ['icons', 'Icons only'], ['text', 'Names only']], O('show', O('icons', true) ? 'both' : 'text'), S('show')),
+        ...(O('show', O('icons', true) ? 'both' : 'text') === 'icons' ? [optSeg('Align', [['left', 'Left'], ['center', 'Center'], ['right', 'Right']], O('align', 'left'), S('align'))] : []),
         mk('div', 'sub', 'Right-click a link to edit it.'),
         optSeg('Open in new tab', ONOFF, O('newtab', true), S('newtab')));
       break;
