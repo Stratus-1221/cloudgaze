@@ -296,7 +296,14 @@
   </div>
 </section>
 
-<footer>made by Stratus1221</footer>
+<footer id="credit">cloudgaze · made by Stratus1221</footer>
+<script>
+// show the current version, read from the app itself
+fetch('../', { cache: 'no-store' }).then(r => r.text()).then(t => {
+  const m = t.match(/const VERSION = '([^']+)'/);
+  if (m) document.getElementById('credit').textContent = 'cloudgaze ' + m[1] + ' \u00b7 made by Stratus1221';
+}).catch(() => {});
+</script>
 
 <script>
   const io = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { rootMargin: '0px 0px -8% 0px' }) : null;

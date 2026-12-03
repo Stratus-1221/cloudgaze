@@ -976,7 +976,7 @@
     <div class="row"><span>Help</span>
       <span class="btns"><button class="btn" id="setupBtn">Setup</button><button class="btn" id="tourBtn">Tour</button><button class="btn" id="newsBtn">What’s new</button><button class="btn" id="fbBtn">Feedback</button><button class="btn" id="helpBtn">Shortcuts <span class="hint" data-kh="help">(?)</span></button></span></div>
     <input type="file" id="fileIn" accept=".json,application/json" hidden>
-    <div class="sub">Widget settings live in Edit layout. Press E, then click the gear on any widget.</div>
+    <div class="sub">Widget settings: press E, then click a gear.</div>
     <div class="verline" id="verLine" title="What’s new"></div>
   </div>
 
@@ -1007,7 +1007,7 @@
     <div class="row"><button class="btn primary" id="editLayout">Edit layout <span class="hint" data-kh="edit">(E)</span></button><button class="btn" id="resetLayout">Reset layout</button></div>
   </div>
 
-  <div class="credit">cloudgaze · made by Stratus1221</div>
+  <div class="credit" id="creditLine">cloudgaze · made by Stratus1221</div>
 </div>
 
 <div id="wpop"></div>
@@ -1088,7 +1088,7 @@
     <div class="ed-sec">School year</div>
     <div class="ed-off" id="edYear"></div>
     <div class="ed-sec">No school days</div>
-    <div class="ed-note" style="margin-top:0">Holidays and breaks. The countdown says "No school" and A/B days skip them.</div>
+    <div class="ed-note" style="margin-top:0">A/B days skip days off. Half days still count.</div>
     <div id="edOff"></div>
     <div class="ed-actions">
       <span style="flex:1"></span>
@@ -1581,11 +1581,18 @@ function setBgCfg(patch) {
   else settings.bgfx = Object.assign(bgCfg(), patch);
 }
 const fx = { kinds: [], layers: {}, dense: false, cloudTone: null, raf: 0, last: 0, sky: null, skyKey: '', starVis: 1, on: false };
-const SKY = {
-  tint: { night: ['#05070e', '#000000'], dawn: ['#0e0a14', '#1c0e09'], day: ['#081220', '#03070c'], dusk: ['#110917', '#1f0c08'] },
-  dark: { night: ['#08102a', '#010208'], dawn: ['#1d1438', '#4d2617'], day: ['#103050', '#0a1c30'], dusk: ['#26113c', '#5a2410'] },
-  full: { night: ['#0c1a3c', '#03060e'], dawn: ['#3d3b7c', '#ef9f6e'], day: ['#2d6eb2', '#a4cdec'], dusk: ['#382266', '#e2723d'] },
+// sky colors through the day, top to bottom: [zenith, middle, horizon, bottom]. Dark sky and Tint are darker versions.
+const SKY_FULL = {
+  night:   ['#040a1c', '#081430', '#101d3a', '#0a1124'],
+  blue:    ['#0a1336', '#1a275a', '#373f75', '#20284c'],
+  dawn:    ['#18204e', '#463c7a', '#cf7889', '#694a6d'],
+  sunrise: ['#2c4c8c', '#8a7cae', '#ffb37a', '#de8c62'],
+  day:     ['#2867b2', '#4b8bcd', '#a6d1ef', '#89bbe3'],
+  golden:  ['#2f62a2', '#7895c0', '#f4c489', '#d7a672'],
+  sunset:  ['#222e68', '#674889', '#f17e4c', '#b4503e'],
+  dusk:    ['#111843', '#312e68', '#87506e', '#38294a'],
 };
+const SKY_DIM = { full: 0, dark: 0.55, tint: 0.86 };
 const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const mixRgb = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
 const rgbStr = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
@@ -1598,12 +1605,15 @@ function sunTimes(now) {
 function skyState(now, cfg) {
   const t = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
   const [sr, ss] = sunTimes(now);
-  if (!cfg.sync) return { pal: 'night', mix: null, t: 0, star: 1, sr, ss, tm: t };
-  const keys = [[sr - 75, 'night'], [sr - 10, 'dawn'], [sr + 60, 'day'], [ss - 60, 'day'], [ss + 10, 'dusk'], [ss + 75, 'night']];
+  if (!cfg.sync) return { pal: 'night', mix: null, t: 0, star: 1, sr, ss, tm: t, warm: 0 };
+  // the sky's colors over the day, in minutes around sunrise (sr) and sunset (ss)
+  const keys = [[sr - 100, 'night'], [sr - 50, 'blue'], [sr - 12, 'dawn'], [sr + 14, 'sunrise'], [sr + 75, 'day'],
+                [ss - 85, 'day'], [ss - 35, 'golden'], [ss + 3, 'sunset'], [ss + 30, 'dusk'], [ss + 60, 'blue'], [ss + 105, 'night']];
   let a = ['night', 'night', 0];
   if (t >= keys[0][0] && t < keys[keys.length - 1][0]) {
     for (let k = 0; k < keys.length - 1; k++) if (t >= keys[k][0] && t < keys[k + 1][0]) {
-      a = [keys[k][1], keys[k + 1][1], (t - keys[k][0]) / (keys[k + 1][0] - keys[k][0])];
+      const u = (t - keys[k][0]) / (keys[k + 1][0] - keys[k][0]);
+      a = [keys[k][1], keys[k + 1][1], u * u * (3 - 2 * u)];
       break;
     }
   }
@@ -1612,7 +1622,19 @@ function skyState(now, cfg) {
   if (t >= sk[0][0] && t < sk[1][0]) star = 1 - (t - sk[0][0]) / (sk[1][0] - sk[0][0]);
   else if (t >= sk[1][0] && t < sk[2][0]) star = 0;
   else if (t >= sk[2][0] && t < sk[3][0]) star = (t - sk[2][0]) / (sk[3][0] - sk[2][0]);
-  return { pal: a[0], mix: a[1], t: a[2], star, sr, ss, tm: t };
+  // how much warm light sits on the horizon: strongest right at sunrise and sunset
+  const near = m => Math.max(0, 1 - Math.abs(t - m) / 70);
+  const warm = Math.max(near(sr + 5), near(ss - 5));
+  return { pal: a[0], mix: a[1], t: a[2], star, sr, ss, tm: t, warm, side: Math.abs(t - sr) < Math.abs(t - ss) ? 'east' : 'west' };
+}
+function skyColors(cfg, st) {
+  const k = SKY_DIM[cfg.sky] != null ? SKY_DIM[cfg.sky] : 0.55;
+  const pa = SKY_FULL[st.pal], pb = SKY_FULL[st.mix || st.pal];
+  return pa.map((c, i) => {
+    let col = mixRgb(hexRgb(c), hexRgb(pb[i]), st.t);
+    if (k) { const l = col[0] * 0.3 + col[1] * 0.59 + col[2] * 0.11; col = mixRgb(mixRgb(col, [l, l, l], k * 0.25), [0, 0, 0], k); }
+    return col;
+  });
 }
 let bgPhoto = (() => { try { return localStorage.getItem('clockBgPhoto'); } catch (e) { return null; } })();
 let bgImg = null;
@@ -1752,8 +1774,10 @@ function cloudSprite(p, tone) {
 }
 function cloudTone(cfg, st) {
   const T = {
-    day: [[255, 255, 255], [192, 202, 218]], dawn: [[255, 218, 196], [128, 116, 142]], dusk: [[255, 205, 180], [112, 98, 128]],
+    day: [[255, 255, 255], [192, 202, 218]], dawn: [[255, 205, 205], [110, 96, 132]], dusk: [[196, 160, 186], [64, 56, 92]],
     night: [[128, 140, 166], [44, 50, 68]], grey: [[226, 229, 235], [146, 152, 165]],
+    blue: [[150, 160, 200], [52, 58, 92]], sunrise: [[255, 222, 190], [150, 120, 140]], golden: [[255, 236, 205], [190, 170, 160]],
+    sunset: [[255, 196, 160], [120, 84, 110]],
   };
   let pal = cfg.sky === 'black' || cfg.sky === 'photo' ? 'night' : st.pal, mix = cfg.sky === 'black' || cfg.sky === 'photo' ? 'night' : (st.mix || st.pal);
   let lit = mixRgb(T[pal][0], T[mix][0], st.t), shade = mixRgb(T[pal][1], T[mix][1], st.t);
@@ -1791,6 +1815,60 @@ function setBg() {
   else drawFrame(performance.now(), 0);
 }
 function bgTick() { if (fx.on && !fx.raf) drawFrame(performance.now(), 0); }
+// the sun: a soft glow, then a bright disc that turns orange near the horizon
+function drawSun(g, x, y, r, low, strength, W, H, faint) {
+  const core = mixRgb([255, 252, 238], [255, 128, 60], Math.pow(low, 1.3));
+  const glowCol = mixRgb([255, 226, 170], [255, 150, 80], low);
+  const big = g.createRadialGradient(x, y, 0, x, y, Math.min(W, H) * 0.55);
+  big.addColorStop(0, rgbStr(glowCol, 0.38 * strength));
+  big.addColorStop(0.25, rgbStr(glowCol, 0.12 * strength));
+  big.addColorStop(1, rgbStr(glowCol, 0));
+  g.fillStyle = big; g.fillRect(0, 0, W, H);
+  if (faint) return;
+  const halo = g.createRadialGradient(x, y, r * 0.8, x, y, r * 4);
+  halo.addColorStop(0, rgbStr(core, (0.55 - 0.3 * low) * strength));
+  halo.addColorStop(1, rgbStr(core, 0));
+  g.fillStyle = halo; g.beginPath(); g.arc(x, y, r * 4, 0, 6.29); g.fill();
+  const disc = g.createRadialGradient(x - r * 0.25, y - r * 0.25, 0, x, y, r);
+  disc.addColorStop(0, rgbStr(mixRgb([255, 255, 250], [255, 214, 160], low), Math.min(1, 1.1 * strength)));
+  disc.addColorStop(0.7, rgbStr(core, Math.min(1, strength)));
+  disc.addColorStop(1, rgbStr(core, 0.85 * strength));
+  g.fillStyle = disc; g.beginPath(); g.arc(x, y, r, 0, 6.29); g.fill();
+}
+// the moon: a gentle glow, a shaded disc with a few soft craters, and the real phase with a soft edge
+function drawMoon(g, x, y, r, now, strength, W, H, faint, skyTop) {
+  const glow = g.createRadialGradient(x, y, 0, x, y, Math.min(W, H) * 0.35);
+  glow.addColorStop(0, rgbStr([190, 205, 235], 0.2 * strength));
+  glow.addColorStop(1, rgbStr([190, 205, 235], 0));
+  g.fillStyle = glow; g.fillRect(0, 0, W, H);
+  if (faint) return;
+  const a = Math.min(1, 0.35 + 0.65 * strength);
+  g.save();
+  g.beginPath(); g.arc(x, y, r, 0, 6.29); g.clip();
+  const body = g.createRadialGradient(x - r * 0.3, y - r * 0.3, 0, x, y, r * 1.05);
+  body.addColorStop(0, rgbStr([246, 244, 236], a));
+  body.addColorStop(1, rgbStr([196, 198, 204], a));
+  g.fillStyle = body; g.fillRect(x - r, y - r, r * 2, r * 2);
+  // soft grey patches, like the moon's darker plains
+  for (const [cx, cy, cr] of [[-0.28, -0.22, 0.38], [0.25, -0.1, 0.26], [-0.02, 0.34, 0.3], [0.38, 0.38, 0.16]]) {
+    const m = g.createRadialGradient(x + cx * r, y + cy * r, 0, x + cx * r, y + cy * r, cr * r);
+    m.addColorStop(0, rgbStr([160, 164, 174], 0.2 * a)); m.addColorStop(0.6, rgbStr([160, 164, 174], 0.12 * a)); m.addColorStop(1, rgbStr([160, 164, 174], 0));
+    g.fillStyle = m; g.beginPath(); g.arc(x + cx * r, y + cy * r, cr * r, 0, 6.29); g.fill();
+  }
+  // the shadowed part: half the disc plus or minus an ellipse, mirrored when waning
+  const f = moonFrac(now), k = Math.cos(2 * Math.PI * f), rx = Math.abs(k) * r;
+  const shadow = mixRgb(skyTop || [8, 12, 24], [20, 24, 36], 0.3);
+  g.translate(x, y);
+  if (f > 0.5) g.scale(-1, 1);
+  g.filter = `blur(${Math.max(0.6, r * 0.06).toFixed(1)}px)`;
+  g.fillStyle = rgbStr(shadow, 0.82);
+  g.beginPath();
+  g.arc(0, 0, r * 1.05, -Math.PI / 2, Math.PI / 2, true);
+  if (k >= 0) g.ellipse(0, 0, rx, r * 1.05, 0, Math.PI / 2, -Math.PI / 2, true);
+  else g.ellipse(0, 0, rx, r * 1.05, 0, Math.PI / 2, Math.PI * 1.5, false);
+  g.fill();
+  g.restore();
+}
 function renderSky(cfg, W, H) {
   const now = new Date();
   const code = wx && wx.current ? wx.current.weather_code : 0;
@@ -1812,17 +1890,28 @@ function renderSky(cfg, W, H) {
       g.drawImage(bgImg, (W - iw) / 2, (H - ih) / 2, iw, ih);
     }
   } else if (cfg.sky !== 'black') {
-    const P = SKY[cfg.sky] || SKY.dark;
-    const pa = P[st.pal], pb = P[st.mix || st.pal];
-    let top = mixRgb(hexRgb(pa[0]), hexRgb(pb[0]), st.t), bot = mixRgb(hexRgb(pa[1]), hexRgb(pb[1]), st.t);
+    let [top, mid, hor, bot] = skyColors(cfg, st);
     if (code >= 3) {
       const grey = col => { const l = Math.round(col[0] * 0.3 + col[1] * 0.59 + col[2] * 0.11); return [l, l, l]; };
-      top = mixRgb(top, grey(top), 0.55); bot = mixRgb(bot, grey(bot), 0.55);
+      [top, mid, hor, bot] = [top, mid, hor, bot].map(c => mixRgb(c, grey(c), 0.55));
     }
     const grad = g.createLinearGradient(0, 0, 0, H);
-    grad.addColorStop(0, rgbStr(top)); grad.addColorStop(1, rgbStr(bot));
+    grad.addColorStop(0, rgbStr(top)); grad.addColorStop(0.45, rgbStr(mid)); grad.addColorStop(0.82, rgbStr(hor)); grad.addColorStop(1, rgbStr(bot));
     g.fillStyle = grad; g.fillRect(0, 0, W, H);
     fx.skyBot = bot;
+    const strength = { tint: 0.12, dark: 0.4, full: 1 }[cfg.sky] || 0.4;
+    // warm glow on the horizon around sunrise and sunset, on the side the sun is on
+    if (cfg.sync && st.warm > 0 && code < 3) {
+      const hx = st.side === 'east' ? W * 0.1 : W * 0.9, hy = H * 0.9;
+      g.save();
+      g.translate(hx, hy); g.scale(1.9, 1);
+      const hg = g.createRadialGradient(0, 0, 0, 0, 0, H * 0.75);
+      hg.addColorStop(0, rgbStr([255, 170, 100], 0.45 * st.warm * strength));
+      hg.addColorStop(0.45, rgbStr([240, 110, 110], 0.18 * st.warm * strength));
+      hg.addColorStop(1, rgbStr([200, 90, 140], 0));
+      g.fillStyle = hg; g.fillRect(-W, -H * 1.2, W * 2, H * 1.4);
+      g.restore();
+    }
 
     if (cfg.sunmoon) {
       let p, isSun;
@@ -1830,26 +1919,10 @@ function renderSky(cfg, W, H) {
       else if (st.tm >= st.sr && st.tm <= st.ss) { p = (st.tm - st.sr) / (st.ss - st.sr); isSun = true; }
       else { const night = 1440 - (st.ss - st.sr); p = ((st.tm - st.ss + 1440) % 1440) / night; isSun = false; }
       const x = W * (0.08 + 0.84 * p), y = H * 0.9 - Math.sin(Math.PI * p) * H * 0.7;
-      const strength = { tint: 0.07, dark: 0.16, full: 0.45 }[cfg.sky] || 0.15;
-      const col = isSun ? [255, 214, 150] : [190, 205, 235];
-      const glowR = Math.min(W, H) * (isSun ? 0.45 : 0.3);
-      const gl = g.createRadialGradient(x, y, 0, x, y, glowR);
-      gl.addColorStop(0, rgbStr(col, strength * (isSun ? 1 : 0.6)));
-      gl.addColorStop(1, rgbStr(col, 0));
-      g.fillStyle = gl; g.fillRect(0, 0, W, H);
-      if (cfg.sky !== 'tint') {
-        const r = Math.min(W, H) * 0.028;
-        g.fillStyle = rgbStr(isSun ? [255, 232, 190] : [222, 228, 240], cfg.sky === 'full' ? 0.95 : 0.35);
-        g.beginPath(); g.arc(x, y, r, 0, 6.29); g.fill();
-        if (!isSun) {
-          const f = moonFrac(now), k = (1 - Math.cos(2 * Math.PI * f)) / 2;
-          g.save();
-          g.beginPath(); g.arc(x, y, r, 0, 6.29); g.clip();
-          g.fillStyle = 'rgba(0,0,0,0.78)';
-          g.beginPath(); g.arc(x + (f < 0.5 ? -1 : 1) * 2 * r * k, y, r * 1.02, 0, 6.29); g.fill();
-          g.restore();
-        }
-      }
+      const low = 1 - Math.sin(Math.PI * p); // 1 on the horizon, 0 overhead
+      const R = Math.min(W, H) * 0.03;
+      if (isSun) drawSun(g, x, y, R * (1 + 0.2 * low), low, strength, W, H, cfg.sky === 'tint');
+      else drawMoon(g, x, y, R * 0.9, now, strength, W, H, cfg.sky === 'tint', top);
     }
   }
   if (cfg.hills) {
@@ -2020,7 +2093,7 @@ function renderBgTab() {
     if (bgPhoto) { const rm = mk('button', 'btn', 'Remove'); rm.onclick = e => { e.stopPropagation(); setBgPhoto(null); }; btns.append(rm); }
     row.append(mk('span', null, 'Your photo'), btns);
     box.append(row);
-    if (!bgPhoto) box.append(mk('div', 'sub', 'Pick a picture from your computer. It\u2019s saved on this computer only, so it won\u2019t sync to your account.'));
+    if (!bgPhoto) box.append(mk('div', 'sub', 'Saved on this computer only.'));
   }
   const picked = fxList(cfg);
   const fxl = mk('div', 'fxlist');
@@ -2043,7 +2116,7 @@ function renderBgTab() {
     r.append(mk('span', null, `${fxNames[v]} amount`), sb.wrap);
     box.append(r);
   }
-  if (picked.includes('seasonal')) box.append(mk('div', 'sub', `Right now: ${{ leaves: 'falling leaves', snow: 'snow', petals: 'spring petals', fireflies: 'fireflies', motes: 'summer light' }[seasonKind()]}. Leaves in fall, snow in winter, petals in spring, fireflies on summer nights.`));
+  if (picked.includes('seasonal')) box.append(mk('div', 'sub', `Right now: ${{ leaves: 'falling leaves', snow: 'snow', petals: 'spring petals', fireflies: 'fireflies', motes: 'summer light' }[seasonKind()]}.`));
   if (cfg.sky !== 'black' && cfg.sky !== 'photo') {
     seg('Follow time of day', 'sync', [[true, 'On'], [false, 'Off']]);
     seg('Sun and moon', 'sunmoon', [[true, 'On'], [false, 'Off']]);
@@ -2057,8 +2130,6 @@ function renderBgTab() {
   dimBox.show(Number(cfg.dim || 0));
   row.append(mk('span', null, 'Darken'), dimBox.wrap);
   box.append(row);
-  const note = cfg.sky === 'full' || cfg.sky === 'photo' ? 'Bright skies and photos put a shade behind widgets so text stays readable. ' : '';
-  box.append(mk('div', 'sub', note + 'Weather adds clouds, rain, snow or stars to match outside. Seasonal adds leaves, snow, petals or fireflies. Animation uses a little more battery; Still draws it once a minute.'));
 }
 
 // flip clock
@@ -5732,7 +5803,7 @@ function widgetOptions(it) {
       break;
     case 'metro':
       rows.push(
-        mk('div', 'sub', 'Type the time signature right on the metronome. In 6/8, 9/8 and 12/8 the start of each group of three gets a lighter accent.'),
+        mk('div', 'sub', 'Type the time signature on the metronome.'),
         optSeg('Accents', ONOFF, O('accent', true), S('accent')),
         optSeg('Vibrate on beat', ONOFF, O('haptic', isPhone()), S('haptic')),
         optSeg('Sound', [['click', 'Click'], ['wood', 'Wood'], ['beep', 'Beep']], O('sound', 'click'), S('sound')),
@@ -5743,14 +5814,14 @@ function widgetOptions(it) {
         optSeg('Sound', [['click', 'Click'], ['wood', 'Wood'], ['beep', 'Beep']], O('sound', 'click'), S('sound')),
         optSeg('Accent beat 1', ONOFF, O('accent', true), S('accent')),
         optSeg('Vibrate on beat', ONOFF, O('haptic', isPhone()), S('haptic')),
-        mk('div', 'sub', 'The first number plays higher, the second lower. The tempo is for the second number. Vibrating works on Android phones, not iPhones.'));
+        mk('div', 'sub', 'The tempo is for the second number.'));
       break;
     case 'tuner':
       rows.push(
         optSeg('Instrument', [['viola', 'Viola'], ['violin', 'Violin'], ['cello', 'Cello'], ['bass', 'Bass'], ['guitar', 'Guitar'], ['chromatic', 'Chromatic']], O('inst', 'viola'), S('inst')),
         mk('div', 'sub', 'Chromatic shows the nearest note for any instrument or voice.'),
         optA4(it),
-        mk('div', 'sub', 'The mic only listens while the tuner is on. It turns off when you leave the page or after 5 quiet minutes.'));
+        mk('div', 'sub', 'The mic turns off after 5 quiet minutes.'));
       break;
     case 'spotify': {
       const idIn = mk('input');
@@ -5766,22 +5837,22 @@ function widgetOptions(it) {
       const connected = !!(spot.tok || spLoad());
       rows.push(
         optNode('Client ID', idIn), help,
-        mk('div', 'sub', cloud.user ? 'Your Spotify sign-in syncs through your cloudgaze account, so your other devices connect by themselves. Disconnect signs out everywhere.' : 'Sign in to cloudgaze and your Spotify connection carries over to your other devices.'),
+        mk('div', 'sub', cloud.user ? 'Syncs to your other devices.' : 'Sign in to cloudgaze to sync it to your other devices.'),
         optBtn('Account', connected ? 'Disconnect' : 'Connect', () => { if (connected) { spSave(null); spot.st = null; afterOptChange(); spPaint(); } else spConnect(); }),
         optSeg('Play music in cloudgaze (beta)', ONOFF, O('here', false), v => { setOpt(it, 'here', v); if (!v) spStopPlayer(); setTimeout(spPoll, 50); }),
-        mk('div', 'sub', 'cloudgaze becomes its own Spotify speaker, so you don\u2019t need the Spotify app open. It plays sound from this tab. Spotify may not allow it for new personal apps; if so, everything else still works.'),
+        mk('div', 'sub', 'Plays in this tab, no Spotify app needed.'),
         optSeg('Cover art', ONOFF, O('art', true), S('art')),
         optSeg('Progress bar', ONOFF, O('progress', true), S('progress')),
         optSeg('Volume slider', ONOFF, O('volume', true), S('volume')),
         optSeg('Device name', ONOFF, O('device', true), S('device')),
-        mk('div', 'sub', 'Controls Spotify wherever it\u2019s playing: this Chromebook, your phone or another computer.'));
+        mk('div', 'sub', 'Works with Spotify on any device.'));
       break;
     }
     case 'links':
       rows.push(
         optSeg('Look', [['list', 'List'], ['chips', 'Buttons']], O('look', 'list'), S('look')),
         optSeg('Show', [['both', 'Icon and name'], ['icons', 'Icons only'], ['text', 'Names only']], O('show', O('icons', true) ? 'both' : 'text'), S('show')),
-        mk('div', 'sub', 'With icons only, hover a link to see its name. Right-click a link to edit or remove it.'),
+        mk('div', 'sub', 'Right-click a link to edit it.'),
         optSeg('Open in new tab', ONOFF, O('newtab', true), S('newtab')));
       break;
     case 'flash': {
@@ -5864,7 +5935,7 @@ function widgetOptions(it) {
           afterOptChange();
           toast(added ? `Added ${added} break${added === 1 ? '' : 's'}` : (upcomingBreaks(now, true).length ? 'Your breaks are already here' : 'Add your breaks in the bell schedule first'), 2);
         }),
-        mk('div', 'sub', 'Adds your upcoming breaks from the bell schedule. Each one counts down to when school lets out before it.'),
+        mk('div', 'sub', 'Adds your upcoming breaks.'),
         optBtn('Events', 'Clear all', () => {
           if (!confirm('Remove every event?')) return;
           dataFor(it).list = []; afterOptChange();
@@ -5880,7 +5951,7 @@ function widgetOptions(it) {
         optSeg('Show', [[0, 'All'], [7, 'Next 7 days'], [14, '14 days']], O('ahead', 0), S('ahead')),
         optSeg('Class names', ONOFF, O('cls', true), S('cls')),
         optNode('Canvas feed', feed),
-        mk('div', 'sub', 'Optional. Save your Canvas calendar feed link here so the import button can open it for you.'),
+        mk('div', 'sub', 'Optional: your Canvas calendar feed link.'),
         optBtn('Assignments', 'Clear all', () => {
           if (!confirm('Remove every assignment?')) return;
           dataFor(it).list = []; afterOptChange();
@@ -5926,7 +5997,7 @@ function widgetOptions(it) {
         optSeg('Say', [['name', 'Its name'], ['type', 'Day off / Half day']], O('say', 'name'), S('say')),
         optSeg('Count in', [['school', 'School days'], ['days', 'Days']], O('unit', 'school'), S('unit')),
         optSeg('Dates line', ONOFF, O('dates', true), S('dates')),
-        mk('div', 'sub', 'Counts to your next day off or half day from the bell schedule. Half days still count as school days. \u201cIts name\u201d says things like \u201cPD day\u201d; the other says \u201cDay off\u201d or \u201cHalf day\u201d.'),
+        mk('div', 'sub', 'Half days count as school days.'),
         optBtn('Days off', 'Edit\u2026', () => { closePop(); openEditor(); }));
       break;
     case 'daysleft':
@@ -5954,7 +6025,7 @@ function widgetOptions(it) {
         sel.value = a.sound != null ? a.sound : (a.beep ? 'beep' : '');
         sel.onchange = () => { a.sound = sel.value; delete a.beep; save(); if (sel.value) playSound(sel.value); };
         return optNode(`${clockStr(...a.time.split(':').map(Number))} ${a.label || 'Alarm'}`, sel);
-      }), mk('div', 'sub', 'Alarms only go off while this page is open, and the sound repeats until you dismiss it. Sounds need the volume up.'));
+      }), mk('div', 'sub', 'Alarms only ring while this page is open.'));
       break;
     case 'planner':
       rows.push(optSeg('Finished blocks', [[true, 'Show'], [false, 'Hide']], O('past', true), S('past')));
@@ -5967,7 +6038,7 @@ function widgetOptions(it) {
     case 'today':
       rows.push(optSeg('Show', [['schedule', 'Classes'], ['agenda', 'Everything']], O('mode', 'schedule'), S('mode')));
       if (O('mode', 'schedule') === 'schedule') rows.push(
-        mk('div', 'sub', '"Everything" also lists homework due, reminders, alarms, tonight\u2019s plan and events.'),
+        mk('div', 'sub', '"Everything" adds homework, reminders and events.'),
         optSeg('After school', [[true, 'Show next day'], [false, 'Keep today']], O('next', true), S('next')),
         optSeg('Rooms', ONOFF, O('room', true), S('room')));
       else rows.push(
@@ -6008,7 +6079,7 @@ function widgetOptions(it) {
         optSeg('Show', [['both', 'Events + birthdays'], ['events', 'Events'], ['births', 'Birthdays']], O('mode', 'both'), S('mode')),
         optSeg('New fact every', [['day', 'Day'], ['hour', 'Hour'], ['15', '15 min']], O('every', 'day'), S('every')),
         optSeg('"On this day" label', ONOFF, O('label', true), S('label')),
-        mk('div', 'sub', 'Wars, disasters and other grim events are filtered out. From Wikipedia’s "On this day". Click the fact to read more.'));
+        mk('div', 'sub', 'Click the fact to read more.'));
       break;
     case 'week':
       rows.push(optSeg('Class names', ONOFF, O('classes', true), S('classes')));
@@ -6567,7 +6638,7 @@ function renderEditor() {
     hcb.onchange = () => { draft.schedules.forEach(x => { x.half = false; }); sc.half = hcb.checked; };
     hl.append(hcb, 'Half days'); days.append(hl);
     r2.append(mk('span', null, 'Use every'), days);
-    opts.append(r1, r2, mk('div', 'ed-note', 'Or leave these off and pick this schedule for one day in the class countdown settings.'));
+    opts.append(r1, r2, mk('div', 'ed-note', 'Or use it for one day from the class countdown settings.'));
   }
   if (settings.ab) {
     const r3 = mk('div', 'ed-row');
@@ -6642,8 +6713,8 @@ function renderEditor() {
   off.append(adds);
   if (draft.noSchool.some(n => n.type === 'half'))
     off.append(mk('div', 'ed-note', draft.schedules.some((x, i) => i > 0 && x.half)
-      ? 'Half days use your half-day schedule and still count toward A/B days.'
-      : 'Half days still count toward A/B days. To give them their own bell times, add a special schedule and tick \u201cHalf days\u201d on it.'));
+      ? 'Half days use your half-day schedule.'
+      : 'For half-day bell times, tick \u201cHalf days\u201d on a special schedule.'));
 }
 
 $('edCancel').onclick = closeEditor;
@@ -6943,8 +7014,9 @@ function openFeedback() {
 $('fbBtn').onclick = e => { e.stopPropagation(); openFeedback(); };
 
 // what's new
-const VERSION = '1.12';
+const VERSION = '1.13';
 const CHANGELOG = [
+  { v: '1.13', items: ['Nicer skies: real sunrise and sunset colors, a warm glow on the horizon, and a deep blue hour', 'A better sun and moon: the sun turns orange near the horizon, and the moon shows its real phase with soft shading', 'The version number is next to "made by Stratus1221"'] },
   { v: '1.12', items: ['An amount slider for each background effect: more snow, fewer leaves, a sky full of stars', 'The buttons in the corner are in the same order as the settings tabs', 'A pasted code or backup file only changes what\u2019s in it, and tells you what that is first', 'Half days: mark them next to your days off, give them their own bell schedule, and they still count toward A/B days', 'Next day off widget: school days until your next day off or half day', 'Event countdown can add your breaks from the bell schedule', 'Quick links can show icons only, sized to fit a one-row slot. Right-click a link to edit or remove it', 'Every settings slider has a box you can click and type a number into (arrow keys nudge it)', 'Fixed: a deleted note or checklist card came back after a reload'] },
   { v: '1.11', items: ['New name: cloudgaze', 'Background effects are a checklist now, so you can mix clouds, leaves, snow and more', 'Puffier, softer clouds that light up at sunset and turn grey when it\u2019s overcast', 'New effects to pick by hand: leaves, petals, fireflies and summer light', 'Weather effects add clouds behind rain and snow'] },
   { v: '1.10', items: ['A/B day widget', 'Spotify: drag the dot on the progress bar to skip around, Resume button, and it wakes a sleeping Spotify by itself', 'Spotify: play music in cloudgaze itself (beta)', 'Spotify widget: what\u2019s playing, play/pause, skip and volume on any of your devices', 'Double-click homework to change its name, class or due date', 'Clear done button for homework', 'Signing in lets you pick this computer\u2019s clock, your account\u2019s, or both'] },
@@ -6960,6 +7032,7 @@ function verCmp(a, b) {
   return 0;
 }
 setText($('verLine'), `cloudgaze ${VERSION}`);
+setText($('creditLine'), `cloudgaze ${VERSION} \u00b7 made by Stratus1221`);
 $('verLine').onclick = e => { e.stopPropagation(); showWhatsNew(true); };
 function showWhatsNew(force) {
   const seen = settings.seenVersion;
