@@ -3621,8 +3621,11 @@ const TYPES = {
       const day = d => d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
       const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
       const isHalf = n => n.type === 'half';
-      const label = n => n.name || (isHalf(n) ? 'Half day' : 'Day off');
-      const halfTag = n => isHalf(n) && !/half/i.test(n.name || 'half') ? ' \u00b7 half day' : '';
+      // "Say": the day's own name (PD day, Winter break) or just what kind of day it is (Day off, Half day)
+      const byType = opt(ref.it, 'say', 'name') === 'type';
+      const kind = n => isHalf(n) ? 'Half day' : n.end && n.end > n.start ? 'Days off' : 'Day off';
+      const label = n => byType ? kind(n) : n.name || kind(n);
+      const halfTag = n => isHalf(n) && !byType && !/half/i.test(n.name || 'half') ? ' \u00b7 half day' : '';
       const off = noSchoolOn(now);
       if (off) {
         const back = nextSchoolDay(now);
@@ -3634,7 +3637,7 @@ const TYPES = {
       if (half) {
         const B = todayBlocks(now), t = now.getHours() * 3600 + now.getMinutes() * 60;
         const out = B.length ? B[B.length - 1].e : null;
-        setText(ref.t, /half/i.test(half.name || 'half') ? 'Half day today' : `${label(half)} \u00b7 half day`);
+        setText(ref.t, byType || /half/i.test(half.name || 'half') ? 'Half day today' : `${label(half)} \u00b7 half day`);
         setText(ref.s, out == null ? '' : t < out ? `Out at ${clockStr(Math.floor(out / 3600), Math.floor(out % 3600 / 60))}` : 'Done for the day');
         return;
       }
@@ -5840,9 +5843,10 @@ function widgetOptions(it) {
     }
     case 'nextbreak':
       rows.push(
+        optSeg('Say', [['name', 'Its name'], ['type', 'Day off / Half day']], O('say', 'name'), S('say')),
         optSeg('Count in', [['school', 'School days'], ['days', 'Days']], O('unit', 'school'), S('unit')),
         optSeg('Dates line', ONOFF, O('dates', true), S('dates')),
-        mk('div', 'sub', 'Counts to your next day off or half day: breaks, PD days, holidays and half days from the bell schedule.'),
+        mk('div', 'sub', 'Counts to your next day off or half day from the bell schedule. Half days still count as school days. \u201cIts name\u201d says things like \u201cPD day\u201d; the other says \u201cDay off\u201d or \u201cHalf day\u201d.'),
         optBtn('Days off', 'Edit\u2026', () => { closePop(); openEditor(); }));
       break;
     case 'daysleft':
