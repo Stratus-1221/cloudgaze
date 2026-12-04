@@ -723,6 +723,8 @@
   .ed-days input { margin: 0; accent-color: #777; }
   #editor .btn.small { padding: 3px 9px; margin-top: 6px; }
   #editor .ed-off input[type=text] { width: 170px; }
+  .ed-today { color: #ccc; font-size: 0.95em; }
+  .ed-today.dim { color: #666; }
   .ed-off { display: flex; gap: 6px; align-items: center; margin: 4px 0; flex-wrap: wrap; }
   #editor .ed-off input[type=text] { width: 118px; }
   #editor .ed-off select { padding: 5px 4px; }
@@ -6735,6 +6737,8 @@ function paintWeather() {
 let draft = null, edSel = 0;
 function openEditor() {
   draft = clone({ schedules: settings.schedules, noSchool: settings.noSchool, classInfo: settings.classInfo, schoolYear: settings.schoolYear });
+  // which schedule is picked for just today (the same thing as the class countdown's "Today's schedule")
+  draft.today = settings.override && settings.override.date === ymd(new Date()) ? settings.override.id : '';
   edSel = 0;
   renderEditor();
   document.body.classList.remove('open');
@@ -6783,7 +6787,7 @@ function blockTable(rows, cols, blank) {
 function renderEditor() {
   const tabs = $('edTabs');
   tabs.innerHTML = '';
-  draft.schedules.forEach((sc, i) => tabs.append(edBtn(sc.name || 'Untitled', i === edSel ? 'on' : '', () => { edSel = i; renderEditor(); })));
+  draft.schedules.forEach((sc, i) => tabs.append(edBtn((sc.name || 'Untitled') + (draft.today && draft.today === sc.id ? ' \u00b7 today' : ''), i === edSel ? 'on' : '', () => { edSel = i; renderEditor(); })));
   tabs.append(edBtn('+ New', '', () => {
     const base = draft.schedules[0];
     draft.schedules.push({ id: 's' + Date.now().toString(36), name: 'Late start', split: base.split,
@@ -6795,6 +6799,21 @@ function renderEditor() {
   const sc = draft.schedules[edSel];
   const opts = $('edOpts');
   opts.innerHTML = '';
+  // "Use this schedule today": overrides today only, back to normal tomorrow
+  {
+    const auto = scheduleFor(new Date());
+    const usingNow = draft.today ? draft.today === sc.id : (auto && auto.id === sc.id);
+    const rt = mk('div', 'ed-row');
+    rt.append(mk('span', null, 'Today'));
+    if (draft.today === sc.id) {
+      rt.append(mk('span', 'ed-today', 'Using this today'), edBtn('Undo', 'btn small', () => { draft.today = ''; renderEditor(); }));
+    } else if (usingNow) {
+      rt.append(mk('span', 'ed-today dim', 'Already today\u2019s schedule'));
+    } else {
+      rt.append(edBtn('Use this schedule today', 'btn small', () => { draft.today = sc.id; renderEditor(); }));
+    }
+    opts.append(rt);
+  }
   if (edSel > 0) {
     const r1 = mk('div', 'ed-row');
     const nm = edInput(sc, 'name', 'text', 'Late start');
@@ -6817,7 +6836,7 @@ function renderEditor() {
     hcb.onchange = () => { draft.schedules.forEach(x => { x.half = false; }); sc.half = hcb.checked; };
     hl.append(hcb, 'Half days'); days.append(hl);
     r2.append(mk('span', null, 'Use every'), days);
-    opts.append(r1, r2, mk('div', 'ed-note', 'Or use it for one day from the class countdown settings.'));
+    opts.append(r1, r2);
   }
   if (settings.ab) {
     const r3 = mk('div', 'ed-row');
@@ -6917,7 +6936,11 @@ $('edSave').onclick = () => {
   for (const [k, v] of Object.entries(draft.classInfo))
     if (keep.has(k) && ((v.room || '').trim() || (v.teacher || '').trim())) settings.classInfo[k] = { room: (v.room || '').trim(), teacher: (v.teacher || '').trim() };
   settings.schoolYear = { start: draft.schoolYear.start || '', end: draft.schoolYear.end || '' };
+  const todayK = ymd(new Date());
+  if (draft.today) settings.override = { date: todayK, id: draft.today };
+  else if (settings.override && settings.override.date === todayK) settings.override = null;
   if (settings.override && !settings.schedules.some(x => x.id === settings.override.id)) settings.override = null;
+  schedVer++;
   save(); closeEditor(); refs.forEach(r => { r.k = ''; }); applySettings(); tick();
 };
 $('editor').addEventListener('click', e => e.stopPropagation());
@@ -7195,7 +7218,7 @@ $('fbBtn').onclick = e => { e.stopPropagation(); openFeedback(); };
 // what's new
 const VERSION = '1.14';
 const CHANGELOG = [
-  { v: '1.14', items: ['Mini calendar: dots on days with homework due, events and reminders', 'Mini calendar: click a day to see what\u2019s on it and add homework or an event', 'Mini calendar: half days are marked, breaks show as one strip, and past days fade', 'Mini calendar: scroll over it to change months'] },
+  { v: '1.14', items: ['Mini calendar: dots on days with homework due, events and reminders', 'Mini calendar: click a day to see what\u2019s on it and add homework or an event', 'Mini calendar: half days are marked, breaks show as one strip, and past days fade', 'Mini calendar: scroll over it to change months', 'Bell schedule: a \u201cUse this schedule today\u201d button on each schedule'] },
   { v: '1.13', items: ['Nicer skies: real sunrise and sunset colors, a warm glow on the horizon, and a deep blue hour', 'A better sun and moon: the sun turns orange near the horizon, and the moon shows its real phase with soft shading', 'The version number is next to "made by Stratus1221"', 'Battery turns yellow in battery saver', 'Computers with no battery show a plug instead', 'Quick links icons can line up left, center or right'] },
   { v: '1.12', items: ['An amount slider for each background effect: more snow, fewer leaves, a sky full of stars', 'The buttons in the corner are in the same order as the settings tabs', 'A pasted code or backup file only changes what\u2019s in it, and tells you what that is first', 'Half days: mark them next to your days off, give them their own bell schedule, and they still count toward A/B days', 'Next day off widget: school days until your next day off or half day', 'Event countdown can add your breaks from the bell schedule', 'Quick links can show icons only, sized to fit a one-row slot. Right-click a link to edit or remove it', 'Every settings slider has a box you can click and type a number into (arrow keys nudge it)', 'Fixed: a deleted note or checklist card came back after a reload'] },
   { v: '1.11', items: ['New name: cloudgaze', 'Background effects are a checklist now, so you can mix clouds, leaves, snow and more', 'Puffier, softer clouds that light up at sunset and turn grey when it\u2019s overcast', 'New effects to pick by hand: leaves, petals, fireflies and summer light', 'Weather effects add clouds behind rain and snow'] },
