@@ -195,6 +195,36 @@
   .cal .d small { display: block; font-size: 0.62em; color: #444; min-height: 1em; }
   .cal .d.today { color: #eee; background: #141414; }
   .cal .d.off { color: #3a3a3a; text-decoration: line-through; text-decoration-color: #2a2a2a; }
+  .cal .d { position: relative; cursor: pointer; padding-bottom: 0.4em; }
+  .cal .d:hover { background: rgba(255,255,255,0.05); }
+  .cal .d.past { opacity: 0.38; }
+  .cal .d.half { background: linear-gradient(to top, rgba(255,255,255,0.07) 0 50%, transparent 50%); }
+  /* a multi-day break: one shaded strip across the days, rounded at its ends */
+  .cal .d.band { background: rgba(150,160,185,0.13); border-radius: 0; text-decoration: none; color: #5a5a5a; }
+  .cal .d.band:not(.be) { margin-right: -0.1em; padding-right: 0.1em; }
+  .cal .d.band.bs { border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
+  .cal .d.band.be { border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
+  .cal .d.band.today { background: rgba(160,170,195,0.22); color: #eee; }
+  .cal .dots { position: absolute; left: 0; right: 0; bottom: 0.12em; height: 4px; display: flex; justify-content: center; align-items: center; gap: 3px; pointer-events: none; }
+  .cal .dots i { display: block; flex: none; width: 4px; height: 4px; padding: 0; margin: 0; box-sizing: border-box; border-radius: 50%; background: #9aa4b4; }
+  .cal .dots i.ev { background: #c9a0c4; }
+  .cal .dots i.rm { background: #a8c49a; }
+  .cal .d.sel { outline: 1px solid #444; }
+  #calpop { display: none; position: fixed; z-index: 26; width: 260px; box-sizing: border-box; background: #0b0b0b; border: 1px solid #222; border-radius: 10px;
+    padding: 12px 14px; font: 13px -apple-system, "Segoe UI", Roboto, sans-serif; color: #bbb; box-shadow: 0 12px 40px rgba(0,0,0,0.6); }
+  #calpop.show { display: block; }
+  #calpop .cp-d { color: #ddd; font-size: 14px; }
+  #calpop .cp-s { color: #777; font-size: 12px; margin-top: 2px; }
+  #calpop .cp-h { color: #555; font-size: 10px; letter-spacing: 0.12em; margin: 12px 0 4px; }
+  #calpop .cp-i { display: flex; gap: 8px; align-items: baseline; padding: 2px 0; }
+  #calpop .cp-i span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #ccc; }
+  #calpop .cp-i span + span { color: #666; font-size: 11px; flex: none; }
+  #calpop .cp-i.done span:first-child { color: #555; text-decoration: line-through; }
+  #calpop .cp-none { color: #555; margin-top: 10px; }
+  #calpop .cp-add { display: flex; gap: 6px; margin-top: 12px; }
+  #calpop .cp-add input { flex: 1; min-width: 0; background: #111; border: 1px solid #222; border-radius: 6px; color: #ccc; font: inherit; padding: 5px 8px; outline: none; }
+  #calpop .cp-add input:focus { border-color: #444; }
+  #calpop .cp-btns { display: flex; gap: 6px; margin-top: 6px; justify-content: flex-end; }
   .calnav { display: flex; align-items: center; gap: 0.2em; }
   .calnav .mini { font-size: 1.25em; line-height: 1; padding: 0 0.3em; text-transform: none; }
   .calttl { cursor: pointer; }
@@ -857,6 +887,7 @@
   body.text-bright .cal .d small { color: #c4c4c4; }
   body.text-bright .cal .d.today { color: #ffffff; }
   body.text-bright .cal .d.off { color: #c4c4c4; }
+  body.text-bright .cal .d.band { color: #c4c4c4; }
   body.text-bright .calttl.away { color: #ffffff; }
   body.text-bright .hr .t { color: #c4c4c4; }
   body.text-bright .hr .v { color: #ffffff; }
@@ -1404,6 +1435,88 @@ function fitForecast(ref) {
   shrink(0.8);
   if (over()) { row.classList.add('tight'); shrink(0.55); }
 }
+// mini calendar: what's on each day (homework due, event countdowns, one-time reminders), from every widget that has them
+function calWidgets(type) {
+  const ids = [];
+  for (const lay of settings.layouts) for (const it of lay.items) if (it.type === type && !ids.includes(it.id)) ids.push(it.id);
+  return ids.filter(id => settings.data[id]);
+}
+function calItemsByDay() {
+  const out = {};
+  const at = k => out[k] || (out[k] = { hw: [], ev: [], rm: [] });
+  for (const id of calWidgets('homework')) for (const a of settings.data[id].list || []) if (a.due) at(a.due.slice(0, 10)).hw.push(a);
+  for (const id of calWidgets('events')) for (const e of settings.data[id].list || []) if (e.d) at(e.d.slice(0, 10)).ev.push(e);
+  for (const id of calWidgets('reminders')) for (const r of settings.data[id].list || []) if (r.repeat === 'once' && r.date) at(r.date).rm.push(r);
+  return out;
+}
+function calDataKey() {
+  let n = '';
+  for (const t of ['homework', 'events', 'reminders']) for (const id of calWidgets(t)) n += JSON.stringify(settings.data[id].list || []).length + '.';
+  return n;
+}
+function closeCalDay() {
+  const p = $('calpop');
+  if (p) p.classList.remove('show');
+  document.querySelectorAll('.cal .d.sel').forEach(c => c.classList.remove('sel'));
+}
+function openCalDay(ref, cell) {
+  let p = $('calpop');
+  if (!p) { p = mk('div'); p.id = 'calpop'; document.body.append(p); p.addEventListener('click', e => e.stopPropagation()); }
+  closeCalDay();
+  cell.classList.add('sel');
+  const k = cell.dataset.day, dt = fromYmd(k), now = new Date();
+  p.innerHTML = '';
+  p.append(mk('div', 'cp-d', dt.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })));
+  // what kind of day it is
+  const off = noSchoolOn(dt), half = halfDayOn(dt);
+  let kind;
+  if (off) kind = 'No school' + (off.name ? ' · ' + off.name : '');
+  else if (isWeekend(dt)) kind = 'Weekend';
+  else {
+    kind = settings.ab ? letterFor(dt) + ' Day' : 'School day';
+    if (half) kind += ' · ' + (/half/i.test(half.name || '') ? half.name : 'Half day' + (half.name ? ' (' + half.name + ')' : ''));
+    const sc = scheduleFor(dt);
+    if (sc && sc !== settings.schedules[0] && !(half && sc.half)) kind += ' · ' + sc.name;
+  }
+  p.append(mk('div', 'cp-s', kind));
+  const it = calItemsByDay()[k] || { hw: [], ev: [], rm: [] };
+  const time = s => { const m = /T(\d\d):(\d\d)/.exec(s || ''); return m && s.slice(11, 16) !== '00:00' ? clockStr(+m[1], +m[2]) : ''; };
+  const section = (title, rows) => {
+    if (!rows.length) return;
+    p.append(mk('div', 'cp-h', title));
+    rows.forEach(([a, b, done]) => { const r = mk('div', 'cp-i' + (done ? ' done' : '')); r.append(mk('span', null, a), mk('span', null, b || '')); p.append(r); });
+  };
+  section('HOMEWORK DUE', it.hw.map(a => [a.t, [a.cls, time(a.due)].filter(Boolean).join(' · '), a.done]));
+  section('EVENTS', it.ev.map(e => [e.n, time(e.d)]));
+  section('REMINDERS', it.rm.map(r => [r.text, r.time ? clockStr(+r.time.slice(0, 2), +r.time.slice(3, 5)) : '']));
+  if (!it.hw.length && !it.ev.length && !it.rm.length) p.append(mk('div', 'cp-none', 'Nothing due'));
+  // add homework or an event for this day
+  const hwId = calWidgets('homework').find(id => settings.layout.some(x => x.id === id)) || calWidgets('homework')[0];
+  const evId = calWidgets('events').find(id => settings.layout.some(x => x.id === id)) || calWidgets('events')[0];
+  if (hwId || evId) {
+    const add = mk('div', 'cp-add'), inp = mk('input');
+    inp.placeholder = hwId && evId ? 'Add homework or an event' : hwId ? 'Add homework' : 'Add an event';
+    add.append(inp);
+    const btns = mk('div', 'cp-btns');
+    const done = () => { save(); refs.forEach(r => { r.k = ''; if (r.redraw) r.redraw(); }); tick(); openCalDay(ref, ref.grid.querySelector(`.d[data-day="${k}"]`) || cell); };
+    const addHw = () => { const t = inp.value.trim(); if (!t) return inp.focus(); settings.data[hwId].list.push({ id: 'm' + Date.now().toString(36), t, cls: '', due: k, done: false }); done(); };
+    const addEv = () => { const t = inp.value.trim(); if (!t) return inp.focus(); const d = settings.data[evId]; d.list.push({ n: t, d: k + 'T00:00' }); d.list.sort((a, b) => a.d.localeCompare(b.d)); done(); };
+    if (hwId) { const b = mk('button', 'btn small', 'Homework'); b.onclick = addHw; btns.append(b); }
+    if (evId) { const b = mk('button', 'btn small', 'Event'); b.onclick = addEv; btns.append(b); }
+    inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') (hwId ? addHw : addEv)(); if (e.key === 'Escape') closeCalDay(); };
+    p.append(add, btns);
+  }
+  // place it next to the day, kept on screen
+  p.classList.add('show');
+  const r = cell.getBoundingClientRect(), pw = p.offsetWidth, ph = p.offsetHeight;
+  let x = r.right + 8, y = r.top - 10;
+  if (x + pw > innerWidth - 8) x = r.left - pw - 8;
+  if (x < 8) x = Math.min(innerWidth - pw - 8, Math.max(8, r.left));
+  y = Math.max(8, Math.min(innerHeight - ph - 8, y));
+  p.style.left = x + 'px'; p.style.top = y + 'px';
+}
+document.addEventListener('click', e => { if (!e.target.closest || !e.target.closest('#calpop')) closeCalDay(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeCalDay(); });
 function homeworkDueToday(now) {
   const today = ymd(now), out = [];
   for (const it of settings.layout) {
@@ -3173,31 +3286,69 @@ const TYPES = {
       prev.onclick = () => go(ref.offset - 1);
       next.onclick = () => go(ref.offset + 1);
       ref.ttl.onclick = () => go(0);
+      // scroll over the calendar to flip months
+      let lastWheel = 0;
+      ref.grid.addEventListener('wheel', e => {
+        if (document.body.classList.contains('layout-edit')) return;
+        e.preventDefault();
+        const t = Date.now();
+        if (t - lastWheel < 250 || Math.abs(e.deltaY) < 4) return;
+        lastWheel = t;
+        go(ref.offset + (e.deltaY > 0 ? 1 : -1));
+      }, { passive: false });
+      // click a day for what's on it
+      ref.grid.addEventListener('click', e => {
+        const c = e.target.closest('.d[data-day]');
+        if (!c || document.body.classList.contains('layout-edit')) return;
+        e.stopPropagation();
+        openCalDay(ref, c);
+      });
     },
     update(ref, now) {
-      const k = ymd(now) + ref.offset + ':' + schedVer;
+      const k = ymd(now) + ref.offset + ':' + schedVer + ':' + calDataKey();
       if (ref.k === k) return;
       ref.k = k;
       const mon = opt(ref.it, 'mon', false), letters = opt(ref.it, 'letters', true);
       const view = new Date(now.getFullYear(), now.getMonth() + ref.offset, 1);
-      const sameYear = view.getFullYear() === now.getFullYear();
       setText(ref.ttl, view.toLocaleDateString([], { month: 'long', year: 'numeric' }));
       ref.ttl.classList.toggle('away', ref.offset !== 0);
       const g = ref.grid; g.innerHTML = '';
       (mon ? 'MTWTFSS' : 'SMTWTFS').split('').forEach(c => g.append(mk('div', 'h', c)));
-      const first = view;
-      const pad = mon ? (first.getDay() + 6) % 7 : first.getDay();
+      const pad = mon ? (view.getDay() + 6) % 7 : view.getDay();
       for (let i = 0; i < pad; i++) g.append(mk('div'));
       const days = new Date(view.getFullYear(), view.getMonth() + 1, 0).getDate();
+      const today = ymd(now), items = calItemsByDay();
+      const band = k => settings.noSchool.find(n => n.type !== 'half' && n.end && n.end > n.start && k >= n.start && k <= n.end);
       for (let i = 1; i <= days; i++) {
-        const dt = new Date(view.getFullYear(), view.getMonth(), i);
-        const isToday = ref.offset === 0 && i === now.getDate();
-        const cell = mk('div', 'd' + (isToday ? ' today' : ''), String(i));
+        const dt = new Date(view.getFullYear(), view.getMonth(), i), k = ymd(dt);
+        const cell = mk('div', 'd' + (k === today ? ' today' : ''), String(i));
+        cell.dataset.day = k;
+        if (k < today) cell.classList.add('past');
+        const br = band(k);
         const off = !isWeekend(dt) && noSchoolOn(dt);
-        if (off) { cell.classList.add('off'); cell.title = off.name || 'No school'; }
-        else if (halfDayOn(dt)) cell.title = halfDayOn(dt).name || 'Half day';
+        const half = halfDayOn(dt);
+        if (br) {
+          // one strip across the whole break, weekends inside it included; the ends and week edges are rounded
+          const col = (pad + i - 1) % 7;
+          const prevIn = i > 1 && col !== 0 && band(ymd(new Date(dt.getFullYear(), dt.getMonth(), i - 1))) === br;
+          const nextIn = i < days && col !== 6 && band(ymd(new Date(dt.getFullYear(), dt.getMonth(), i + 1))) === br;
+          cell.classList.add('band');
+          if (!prevIn) cell.classList.add('bs');
+          if (!nextIn) cell.classList.add('be');
+          cell.title = br.name || 'Break';
+        } else if (off) { cell.classList.add('off'); cell.title = off.name || 'No school'; }
+        else if (half) { cell.classList.add('half'); cell.title = (half.name || 'Half day') + (/half/i.test(half.name || '') ? '' : ' (half day)'); }
         if (letters && settings.ab) cell.append(mk('small', null, isSchoolDay(dt) ? letterFor(dt) : ''));
-        else if (off) cell.append(mk('small', null, '·'));
+        else if (off || br) cell.append(mk('small', null, ''));
+        else cell.append(mk('small', null, ''));
+        const it = items[k];
+        if (it) {
+          const dots = mk('span', 'dots');
+          if (it.hw.some(a => !a.done)) dots.append(mk('i', 'hw'));
+          if (it.ev.length) dots.append(mk('i', 'ev'));
+          if (it.rm.length) dots.append(mk('i', 'rm'));
+          if (dots.children.length) cell.append(dots);
+        }
         g.append(cell);
       }
     },
@@ -7042,8 +7193,9 @@ function openFeedback() {
 $('fbBtn').onclick = e => { e.stopPropagation(); openFeedback(); };
 
 // what's new
-const VERSION = '1.13';
+const VERSION = '1.14';
 const CHANGELOG = [
+  { v: '1.14', items: ['Mini calendar: dots on days with homework due, events and reminders', 'Mini calendar: click a day to see what\u2019s on it and add homework or an event', 'Mini calendar: half days are marked, breaks show as one strip, and past days fade', 'Mini calendar: scroll over it to change months'] },
   { v: '1.13', items: ['Nicer skies: real sunrise and sunset colors, a warm glow on the horizon, and a deep blue hour', 'A better sun and moon: the sun turns orange near the horizon, and the moon shows its real phase with soft shading', 'The version number is next to "made by Stratus1221"', 'Battery turns yellow in battery saver', 'Computers with no battery show a plug instead', 'Quick links icons can line up left, center or right'] },
   { v: '1.12', items: ['An amount slider for each background effect: more snow, fewer leaves, a sky full of stars', 'The buttons in the corner are in the same order as the settings tabs', 'A pasted code or backup file only changes what\u2019s in it, and tells you what that is first', 'Half days: mark them next to your days off, give them their own bell schedule, and they still count toward A/B days', 'Next day off widget: school days until your next day off or half day', 'Event countdown can add your breaks from the bell schedule', 'Quick links can show icons only, sized to fit a one-row slot. Right-click a link to edit or remove it', 'Every settings slider has a box you can click and type a number into (arrow keys nudge it)', 'Fixed: a deleted note or checklist card came back after a reload'] },
   { v: '1.11', items: ['New name: cloudgaze', 'Background effects are a checklist now, so you can mix clouds, leaves, snow and more', 'Puffier, softer clouds that light up at sunset and turn grey when it\u2019s overcast', 'New effects to pick by hand: leaves, petals, fireflies and summer light', 'Weather effects add clouds behind rain and snow'] },
