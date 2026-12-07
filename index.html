@@ -7859,6 +7859,11 @@ async function syncOnce(force) {
 }
 setInterval(() => { if (cloud.deferred && cloud.user && !busy()) { cloud.deferred = false; sync().catch(() => {}); } }, 3000);
 addEventListener('online', () => { if (cloud.user) sync().catch(() => {}); });
+// coming back to the tab (or waking the computer up): check for changes from your other computers right away
+let lastWakeSync = 0;
+const wakeSync = () => { if (!cloud.user || document.hidden || Date.now() - lastWakeSync < 10000) return; lastWakeSync = Date.now(); sync().catch(() => {}); };
+document.addEventListener('visibilitychange', wakeSync);
+addEventListener('focus', wakeSync);
 
 function cloudSave(json) {
   if (cloud.applying) return;
