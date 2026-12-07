@@ -2051,17 +2051,65 @@ function renderSky(cfg, W, H) {
   }
   if (cfg.hills) {
     const sb = fx.skyBot || [6, 8, 13];
-    const shade = k => rgbStr(mixRgb(sb, [3, 4, 7], k));
-    const layers = [[0.88, 0.035, shade(0.45), 0.7], [0.93, 0.025, shade(0.7), 1.3]];
-    for (const [base, amp, color, freq] of layers) {
-      g.fillStyle = color;
+    // with Seasonal on, the hills dress for the season: snow in winter, fall colors and leaves, spring flowers, summer grass
+    const seas = fxList(cfg).includes('seasonal') ? { leaves: 'fall', snow: 'winter', petals: 'spring', motes: 'summer', fireflies: 'summer' }[seasonKind()] : null;
+    const lum = c => (c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11) / 255;
+    const light = Math.max(0.1, Math.min(1, lum(sb) * 1.7 + 0.06)) * (cfg.sky === 'tint' ? 0.35 : cfg.sky === 'dark' ? 0.7 : 1);
+    const ground = { winter: [222, 230, 242], fall: [150, 98, 52], spring: [104, 150, 86], summer: [86, 132, 66] }[seas];
+    // snow still shows at night, a soft moonlit blue
+    const snowLight = Math.max(light, cfg.sky === 'tint' ? 0.12 : 0.3);
+    const lit = c => seas === 'winter' ? mixRgb(c, [150, 168, 205], Math.max(0, 0.6 - light)).map(v => v * snowLight) : c.map(v => v * light);
+    let seed = 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const layers = [[0.88, 0.035, 0.45, 0.7], [0.93, 0.025, 0.7, 1.3]];
+    layers.forEach(([base, amp, dark, freq], li) => {
+      const top = x => H * base - Math.sin(x / W * Math.PI * 2 * freq + base * 9) * H * amp - Math.sin(x / W * Math.PI * 7 * freq) * H * amp * 0.25;
+      let col = mixRgb(sb, [3, 4, 7], dark);
+      if (ground) col = mixRgb(col, lit(ground), seas === 'winter' ? (li ? 0.7 : 0.55) : (li ? 0.45 : 0.38));
+      g.fillStyle = rgbStr(col);
       g.beginPath(); g.moveTo(0, H);
-      for (let x = 0; x <= W; x += 8) {
-        const y = H * base - Math.sin(x / W * Math.PI * 2 * freq + base * 9) * H * amp - Math.sin(x / W * Math.PI * 7 * freq) * H * amp * 0.25;
-        g.lineTo(x, y);
-      }
+      for (let x = 0; x <= W; x += 8) g.lineTo(x, top(x));
       g.lineTo(W, H); g.closePath(); g.fill();
-    }
+      if (!seas) return;
+      const front = li === 1, a = Math.min(1, 0.35 + (seas === 'winter' ? snowLight : light) * 0.75);
+      if (seas === 'winter') {
+        // a bright edge of snow catching the light along the ridge
+        g.strokeStyle = rgbStr(mixRgb(lit([255, 255, 255]), col, 0.3), 0.55 * a);
+        g.lineWidth = front ? 2 : 1.4;
+        g.beginPath();
+        for (let x = 0; x <= W; x += 8) x ? g.lineTo(x, top(x) + 0.5) : g.moveTo(x, top(x) + 0.5);
+        g.stroke();
+        for (let i = 0; i < W / (front ? 10 : 16); i++) {
+          const x = rnd() * W, y = top(x) + rnd() * H * (front ? 0.05 : 0.025);
+          g.fillStyle = rgbStr(lit([255, 255, 255]), 0.25 * a);
+          g.beginPath(); g.arc(x, y, 0.8 + rnd() * 1.2, 0, 6.29); g.fill();
+        }
+      } else if (seas === 'fall') {
+        const cols = [[196, 92, 40], [214, 140, 50], [160, 60, 34], [226, 176, 70]];
+        for (let i = 0; i < W / (front ? 10 : 16); i++) {
+          const x = rnd() * W, y = top(x) + 2 + rnd() * H * (front ? 0.06 : 0.03), r = (front ? 2.1 : 1.4) + rnd() * 1.5;
+          g.fillStyle = rgbStr(lit(cols[Math.floor(rnd() * cols.length)]), 0.8 * a);
+          g.beginPath(); g.ellipse(x, y, r * 1.5, r * 0.8, rnd() * 3.14, 0, 6.29); g.fill();
+        }
+      } else if (seas === 'spring') {
+        const cols = [[246, 190, 214], [255, 255, 255], [250, 220, 110], [200, 170, 240]];
+        for (let i = 0; i < W / (front ? 6 : 11); i++) {
+          const x = rnd() * W, y = top(x) + 2 + rnd() * H * (front ? 0.06 : 0.03), r = (front ? 1.6 : 1.1) + rnd() * 1;
+          g.fillStyle = rgbStr(lit(cols[Math.floor(rnd() * cols.length)]), 0.85 * a);
+          g.beginPath(); g.arc(x, y, r, 0, 6.29); g.fill();
+        }
+      } else if (seas === 'summer') {
+        // little tufts of grass along the ridge
+        g.strokeStyle = rgbStr(lit([120, 170, 90]), 0.7 * a);
+        g.lineWidth = 1;
+        g.beginPath();
+        for (let i = 0; i < W / (front ? 4 : 7); i++) {
+          const x = rnd() * W, y = top(x) + 1.5, h = (front ? 4 : 2.5) + rnd() * (front ? 5 : 3);
+          g.moveTo(x, y); g.lineTo(x + (rnd() - 0.5) * 3, y - h);
+        }
+        g.stroke();
+      }
+    });
   }
 }
 function drawBg(t) {
@@ -7218,7 +7266,7 @@ $('fbBtn').onclick = e => { e.stopPropagation(); openFeedback(); };
 // what's new
 const VERSION = '1.14';
 const CHANGELOG = [
-  { v: '1.14', items: ['Mini calendar: dots on days with homework due, events and reminders', 'Mini calendar: click a day to see what\u2019s on it and add homework or an event', 'Mini calendar: half days are marked, breaks show as one strip, and past days fade', 'Mini calendar: scroll over it to change months', 'Bell schedule: a \u201cUse this schedule today\u201d button on each schedule'] },
+  { v: '1.14', items: ['Mini calendar: dots on days with homework due, events and reminders', 'Mini calendar: click a day to see what\u2019s on it and add homework or an event', 'Mini calendar: half days are marked, breaks show as one strip, and past days fade', 'Mini calendar: scroll over it to change months', 'Bell schedule: a \u201cUse this schedule today\u201d button on each schedule', 'With Seasonal on, the hills change with the season: snow in winter, fallen leaves in fall, flowers in spring, grass in summer'] },
   { v: '1.13', items: ['Nicer skies: real sunrise and sunset colors, a warm glow on the horizon, and a deep blue hour', 'A better sun and moon: the sun turns orange near the horizon, and the moon shows its real phase with soft shading', 'The version number is next to "made by Stratus1221"', 'Battery turns yellow in battery saver', 'Computers with no battery show a plug instead', 'Quick links icons can line up left, center or right'] },
   { v: '1.12', items: ['An amount slider for each background effect: more snow, fewer leaves, a sky full of stars', 'The buttons in the corner are in the same order as the settings tabs', 'A pasted code or backup file only changes what\u2019s in it, and tells you what that is first', 'Half days: mark them next to your days off, give them their own bell schedule, and they still count toward A/B days', 'Next day off widget: school days until your next day off or half day', 'Event countdown can add your breaks from the bell schedule', 'Quick links can show icons only, sized to fit a one-row slot. Right-click a link to edit or remove it', 'Every settings slider has a box you can click and type a number into (arrow keys nudge it)', 'Fixed: a deleted note or checklist card came back after a reload'] },
   { v: '1.11', items: ['New name: cloudgaze', 'Background effects are a checklist now, so you can mix clouds, leaves, snow and more', 'Puffier, softer clouds that light up at sunset and turn grey when it\u2019s overcast', 'New effects to pick by hand: leaves, petals, fireflies and summer light', 'Weather effects add clouds behind rain and snow'] },
