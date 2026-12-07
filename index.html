@@ -1762,11 +1762,14 @@ function skyColors(cfg, st) {
 }
 let bgPhoto = (() => { try { return localStorage.getItem('clockBgPhoto'); } catch (e) { return null; } })();
 let bgImg = null;
-function setBgPhoto(dataUrl) {
+// at: when the photo was picked (newest one wins when syncing). fromCloud: it came from your account, so don't send it back.
+function setBgPhoto(dataUrl, at, fromCloud) {
   bgPhoto = dataUrl; bgImg = null;
-  try { if (dataUrl) localStorage.setItem('clockBgPhoto', dataUrl); else localStorage.removeItem('clockBgPhoto'); }
+  at = at || Date.now();
+  try { if (dataUrl) localStorage.setItem('clockBgPhoto', dataUrl); else localStorage.removeItem('clockBgPhoto'); localStorage.setItem('clockBgPhotoAt', String(at)); }
   catch (e) { toast('That photo is too big to save. Try a smaller one.', 3); }
   fx.skyKey = ''; setBg(); renderBgTab();
+  if (!fromCloud && typeof photoPush === 'function') photoPush();
 }
 function loadBgPhoto(file) {
   const img = new Image(), url = URL.createObjectURL(file);
@@ -1778,7 +1781,10 @@ function loadBgPhoto(file) {
     URL.revokeObjectURL(url);
     if (!Number(bgCfg().dim)) setBgCfg({ dim: 30 });
     save();
-    setBgPhoto(c.toDataURL('image/jpeg', 0.82));
+    // small enough to sync with your account (one cloud item holds up to 1 MB)
+    let q = 0.82, url = c.toDataURL('image/jpeg', q);
+    while (url.length > 700000 && q > 0.4) { q -= 0.1; url = c.toDataURL('image/jpeg', q); }
+    setBgPhoto(url);
   };
   img.onerror = () => toast('That file isn\u2019t a picture this browser can open.', 3);
   img.src = url;
@@ -2265,7 +2271,8 @@ function renderBgTab() {
     if (bgPhoto) { const rm = mk('button', 'btn', 'Remove'); rm.onclick = e => { e.stopPropagation(); setBgPhoto(null); }; btns.append(rm); }
     row.append(mk('span', null, 'Your photo'), btns);
     box.append(row);
-    if (!bgPhoto) box.append(mk('div', 'sub', 'Saved on this computer only.'));
+    if (cloud.user && cloud.photoErr) box.append(mk('div', 'sub', 'Your photo couldn\u2019t sync with your account.'));
+    else if (!cloud.user) box.append(mk('div', 'sub', bgPhoto ? 'Sign in to have it on your other computers too.' : 'Sign in to sync it to your other computers.'));
   }
   const picked = fxList(cfg);
   const fxl = mk('div', 'fxlist');
@@ -7266,7 +7273,7 @@ $('fbBtn').onclick = e => { e.stopPropagation(); openFeedback(); };
 // what's new
 const VERSION = '1.14';
 const CHANGELOG = [
-  { v: '1.14', items: ['Mini calendar: dots on days with homework due, events and reminders', 'Mini calendar: click a day to see what\u2019s on it and add homework or an event', 'Mini calendar: half days are marked, breaks show as one strip, and past days fade', 'Mini calendar: scroll over it to change months', 'Bell schedule: a \u201cUse this schedule today\u201d button on each schedule', 'With Seasonal on, the hills change with the season: snow in winter, fallen leaves in fall, flowers in spring, grass in summer'] },
+  { v: '1.14', items: ['Mini calendar: dots on days with homework due, events and reminders', 'Mini calendar: click a day to see what\u2019s on it and add homework or an event', 'Mini calendar: half days are marked, breaks show as one strip, and past days fade', 'Mini calendar: scroll over it to change months', 'Bell schedule: a \u201cUse this schedule today\u201d button on each schedule', 'With Seasonal on, the hills change with the season: snow in winter, fallen leaves in fall, flowers in spring, grass in summer', 'Your background photo now syncs to your other computers when you’re signed in, and switching the grid size on one computer updates the others right away'] },
   { v: '1.13', items: ['Nicer skies: real sunrise and sunset colors, a warm glow on the horizon, and a deep blue hour', 'A better sun and moon: the sun turns orange near the horizon, and the moon shows its real phase with soft shading', 'The version number is next to "made by Stratus1221"', 'Battery turns yellow in battery saver', 'Computers with no battery show a plug instead', 'Quick links icons can line up left, center or right'] },
   { v: '1.12', items: ['An amount slider for each background effect: more snow, fewer leaves, a sky full of stars', 'The buttons in the corner are in the same order as the settings tabs', 'A pasted code or backup file only changes what\u2019s in it, and tells you what that is first', 'Half days: mark them next to your days off, give them their own bell schedule, and they still count toward A/B days', 'Next day off widget: school days until your next day off or half day', 'Event countdown can add your breaks from the bell schedule', 'Quick links can show icons only, sized to fit a one-row slot. Right-click a link to edit or remove it', 'Every settings slider has a box you can click and type a number into (arrow keys nudge it)', 'Fixed: a deleted note or checklist card came back after a reload'] },
   { v: '1.11', items: ['New name: cloudgaze', 'Background effects are a checklist now, so you can mix clouds, leaves, snow and more', 'Puffier, softer clouds that light up at sunset and turn grey when it\u2019s overcast', 'New effects to pick by hand: leaves, petals, fireflies and summer light', 'Weather effects add clouds behind rain and snow'] },
@@ -7797,7 +7804,7 @@ function applyJSON(json) {
     delete settings.layout;
     fixSettings();
     settings.setupDone = true;
-    save(); applySettings(); buildBoard(); renderWidgetList(); renderLayoutControls();
+    setGrid(); save(); applySettings(); buildBoard(); renderWidgetList(); renderLayoutControls();
     if (settings.loc) { lat = settings.loc.lat; lon = settings.loc.lon; }
     loadWeather();
   } catch (e) {}
@@ -7861,15 +7868,43 @@ function cloudSave(json) {
   cloud.timer = setTimeout(() => sync().catch(() => {}), 1500);
 }
 
+// background photo: too big to live in settings, so it syncs as its own item (users/<you>/files/bgPhoto)
+const photoAt = () => Number(lsGet('clockBgPhotoAt') || 0);
+const photoRef = () => cloud.fb.doc(cloud.db, 'users', cloud.user.uid, 'files', 'bgPhoto');
+function photoPush() {
+  if (!cloud.user || !cloud.fb) return;
+  if (bgPhoto && !photoAt()) lsSet('clockBgPhotoAt', String(Date.now())); // a photo from before syncing
+  cloud.fb.setDoc(photoRef(), { data: bgPhoto || null, at: photoAt(), device: cloud.device })
+    .then(() => { if (cloud.photoErr) { cloud.photoErr = false; renderBgTab(); } })
+    .catch(() => { cloud.photoErr = true; renderBgTab(); });
+}
+function photoStart(pick) {
+  if (cloud.photoUnsub) { cloud.photoUnsub(); cloud.photoUnsub = null; }
+  if (!cloud.user) return;
+  let first = true;
+  cloud.photoUnsub = cloud.fb.onSnapshot(photoRef(), snap => {
+    const r = snap.exists() ? snap.data() : null, mine = photoAt();
+    const once = first; first = false;
+    if (cloud.photoErr) { cloud.photoErr = false; renderBgTab(); }
+    if (once && pick === 'computer') { if (!r || r.data !== bgPhoto) { lsSet('clockBgPhotoAt', String(Math.max(Date.now(), (r && r.at || 0) + 1))); photoPush(); } return; }
+    if (r && (once && pick === 'account' || r.at > mine)) { if (r.data !== bgPhoto) setBgPhoto(r.data || null, r.at, true); else lsSet('clockBgPhotoAt', String(r.at)); return; }
+    if (once && bgPhoto && (!r || mine > (r.at || 0) || !r.data && !r.at)) photoPush(); // this computer has the newer photo (or one from before syncing)
+  }, () => { cloud.photoErr = true; renderBgTab(); });
+}
+
 async function cloudStart(user) {
   cloud.user = user;
   if (cloud.unsub) { cloud.unsub(); cloud.unsub = null; }
+  if (cloud.photoUnsub) { cloud.photoUnsub(); cloud.photoUnsub = null; }
+  cloud.photoErr = false;
   renderAcct();
+  if (document.querySelector('#tabs button.on') && document.querySelector('#tabs button.on').dataset.t === 'bg') renderBgTab();
   if (!user) return;
   const { doc, getDoc, onSnapshot } = cloud.fb;
   const ref = doc(cloud.db, 'users', user.uid);
   const explicit = cloud.explicit;
   cloud.explicit = false;
+  let pick = null;
   try {
     const touched = hadSaved || Object.keys(editStamps).some(k => !/^(setupDone|seenVersion)/.test(k));
     if (!touched && getBase() == null) setBase(settingsJSON()); // brand-new computer: just take your account's clock
@@ -7878,7 +7913,7 @@ async function cloudStart(user) {
       const data = snap.exists() ? snap.data() : {};
       const remote = data.settings;
       if (remote && remote !== settingsJSON()) {
-        const pick = await askSignInChoice(data.updated, localUpdated());
+        pick = await askSignInChoice(data.updated, localUpdated());
         if (pick === 'account') { applyJSON(remote); setBase(remote); }
         else if (pick === 'computer') setBase(remote); // account looks unchanged, so this computer's copy replaces it
         // 'both': keep the last agreed copy, so sync merges the two
@@ -7886,6 +7921,7 @@ async function cloudStart(user) {
     }
     await sync();
   } catch (e) { setAcctInfo('Not synced'); }
+  try { photoStart(pick); } catch (e) {}
   cloud.unsub = onSnapshot(ref, snap => {
     const r = snap.data();
     if (r && 'spotify' in r) spCloudUpdate(r.spotify);
