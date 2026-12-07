@@ -7807,6 +7807,9 @@ function applyJSON(json) {
     setGrid(); save(); applySettings(); buildBoard(); renderWidgetList(); renderLayoutControls();
     if (settings.loc) { lat = settings.loc.lat; lon = settings.loc.lon; }
     loadWeather();
+    // redraw right away so a new font, clock style or text size shows without a reload
+    refs.forEach(r => { r.fit = 1; }); lastFitMinute = -1; tick(); paintWeather();
+    setTimeout(() => { lastFitMinute = -1; tick(); }, 400);
   } catch (e) {}
   cloud.applying = false; applyingRemote = false;
 }
